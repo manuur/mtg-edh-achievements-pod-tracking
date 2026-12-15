@@ -1,34 +1,44 @@
-CREATE TYPE app.achievement_rule_recipient AS ENUM ('WINNER');
---> statement-breakpoint
-CREATE TYPE app.achievement_game_fact_key AS ENUM (
-  'GAME_MODE', 'PLAYER_COUNT', 'MONARCHY_BANDIT_RULE', 'WINNER_SEAT', 'WINNER_ROLE',
-  'DECK_BRACKET', 'DECK_POWER_LEVEL', 'COMMANDER_CMC', 'COLOR_IDENTITY', 'COLOR_COUNT',
-  'HAS_PARTNER_COMMANDERS', 'HAS_COMPANION', 'HAS_BACKGROUND'
-);
---> statement-breakpoint
-CREATE TYPE app.achievement_game_fact_operator AS ENUM (
-  'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IS_KNOWN', 'IS_UNKNOWN',
-  'EXACTLY', 'CONTAINS_ALL', 'CONTAINS_ANY', 'EXCLUDES_ALL', 'IS_COLORLESS'
-);
+-- Older Preview builds used a statement-by-statement runner. They could
+-- create these objects and fail before the views and migration record were written.
+DO $$
+BEGIN
+  IF to_regtype('app.achievement_rule_recipient') IS NULL THEN
+    CREATE TYPE app.achievement_rule_recipient AS ENUM ('WINNER');
+  END IF;
+  IF to_regtype('app.achievement_game_fact_key') IS NULL THEN
+    CREATE TYPE app.achievement_game_fact_key AS ENUM (
+      'GAME_MODE', 'PLAYER_COUNT', 'MONARCHY_BANDIT_RULE', 'WINNER_SEAT', 'WINNER_ROLE',
+      'DECK_BRACKET', 'DECK_POWER_LEVEL', 'COMMANDER_CMC', 'COLOR_IDENTITY', 'COLOR_COUNT',
+      'HAS_PARTNER_COMMANDERS', 'HAS_COMPANION', 'HAS_BACKGROUND'
+    );
+  END IF;
+  IF to_regtype('app.achievement_game_fact_operator') IS NULL THEN
+    CREATE TYPE app.achievement_game_fact_operator AS ENUM (
+      'EQ', 'NEQ', 'LT', 'LTE', 'GT', 'GTE', 'BETWEEN', 'IS_KNOWN', 'IS_UNKNOWN',
+      'EXACTLY', 'CONTAINS_ALL', 'CONTAINS_ANY', 'EXCLUDES_ALL', 'IS_COLORLESS'
+    );
+  END IF;
+END
+$$;
 --> statement-breakpoint
 ALTER TABLE app.decks
-  ADD COLUMN has_partner_commanders boolean NOT NULL DEFAULT false,
-  ADD COLUMN has_companion boolean NOT NULL DEFAULT false,
-  ADD COLUMN has_background boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS has_partner_commanders boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS has_companion boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS has_background boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
 ALTER TABLE app.game_participants
-  ADD COLUMN has_partner_commanders_snapshot boolean NOT NULL DEFAULT false,
-  ADD COLUMN has_companion_snapshot boolean NOT NULL DEFAULT false,
-  ADD COLUMN has_background_snapshot boolean NOT NULL DEFAULT false;
+  ADD COLUMN IF NOT EXISTS has_partner_commanders_snapshot boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS has_companion_snapshot boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS has_background_snapshot boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
-CREATE TABLE app.achievement_game_fact_rules (
+CREATE TABLE IF NOT EXISTS app.achievement_game_fact_rules (
   rule_id uuid PRIMARY KEY REFERENCES app.achievement_automation_rules(id) ON DELETE CASCADE,
   recipient app.achievement_rule_recipient NOT NULL DEFAULT 'WINNER',
   display_order integer NOT NULL,
   CONSTRAINT achievement_game_fact_rules_order_range CHECK (display_order BETWEEN 0 AND 9)
 );
 --> statement-breakpoint
-CREATE TABLE app.achievement_game_fact_conditions (
+CREATE TABLE IF NOT EXISTS app.achievement_game_fact_conditions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   rule_id uuid NOT NULL REFERENCES app.achievement_game_fact_rules(rule_id) ON DELETE CASCADE,
   display_order integer NOT NULL,
@@ -39,16 +49,16 @@ CREATE TABLE app.achievement_game_fact_conditions (
   CONSTRAINT achievement_game_fact_conditions_order_range CHECK (display_order BETWEEN 0 AND 9)
 );
 --> statement-breakpoint
-CREATE INDEX achievement_game_fact_conditions_rule_idx
+CREATE INDEX IF NOT EXISTS achievement_game_fact_conditions_rule_idx
   ON app.achievement_game_fact_conditions (rule_id, display_order);
 --> statement-breakpoint
-ALTER TABLE app.game_achievement_rule_snapshots ADD COLUMN source_rule_id uuid;
+ALTER TABLE app.game_achievement_rule_snapshots ADD COLUMN IF NOT EXISTS source_rule_id uuid;
 --> statement-breakpoint
-DROP INDEX app.game_achievement_rule_snapshots_role_slot_unique;
+DROP INDEX IF EXISTS app.game_achievement_rule_snapshots_role_slot_unique;
 --> statement-breakpoint
-DROP INDEX app.game_achievement_rule_snapshots_general_slot_unique;
+DROP INDEX IF EXISTS app.game_achievement_rule_snapshots_general_slot_unique;
 --> statement-breakpoint
-CREATE UNIQUE INDEX game_achievement_rule_snapshots_source_unique
+CREATE UNIQUE INDEX IF NOT EXISTS game_achievement_rule_snapshots_source_unique
   ON app.game_achievement_rule_snapshots (game_id, source_rule_id)
   WHERE source_rule_id IS NOT NULL;
 --> statement-breakpoint
@@ -60,7 +70,7 @@ CREATE UNIQUE INDEX game_achievement_rule_snapshots_general_slot_unique
   ON app.game_achievement_rule_snapshots (game_id)
   WHERE rule_type = 'GAME_MODE_WIN' AND winner_role IS NULL;
 --> statement-breakpoint
-CREATE TABLE app.game_fact_rule_snapshots (
+CREATE TABLE IF NOT EXISTS app.game_fact_rule_snapshots (
   snapshot_id uuid PRIMARY KEY REFERENCES app.game_achievement_rule_snapshots(id) ON DELETE CASCADE,
   recipient app.achievement_rule_recipient NOT NULL,
   conditions jsonb NOT NULL,
@@ -73,11 +83,21 @@ ALTER TABLE app.achievement_game_fact_conditions ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE app.game_fact_rule_snapshots ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
+DROP POLICY IF EXISTS achievement_game_fact_rules_superuser_write ON app.achievement_game_fact_rules;
+--> statement-breakpoint
+DROP POLICY IF EXISTS achievement_game_fact_conditions_superuser_write ON app.achievement_game_fact_conditions;
+--> statement-breakpoint
+DROP POLICY IF EXISTS achievement_game_fact_rules_read_authenticated ON app.achievement_game_fact_rules;
+--> statement-breakpoint
 CREATE POLICY achievement_game_fact_rules_read_authenticated ON app.achievement_game_fact_rules FOR SELECT
 USING (private.current_player_id() IS NOT NULL);
 --> statement-breakpoint
+DROP POLICY IF EXISTS achievement_game_fact_conditions_read_authenticated ON app.achievement_game_fact_conditions;
+--> statement-breakpoint
 CREATE POLICY achievement_game_fact_conditions_read_authenticated ON app.achievement_game_fact_conditions FOR SELECT
 USING (private.current_player_id() IS NOT NULL);
+--> statement-breakpoint
+DROP POLICY IF EXISTS game_fact_rule_snapshots_read_member ON app.game_fact_rule_snapshots;
 --> statement-breakpoint
 CREATE POLICY game_fact_rule_snapshots_read_member ON app.game_fact_rule_snapshots FOR SELECT
 USING (EXISTS (
@@ -419,7 +439,7 @@ SELECT game_id, player_id, deck_id, deck_name_snapshot, bracket_snapshot, power_
   has_partner_commanders_snapshot, has_companion_snapshot, has_background_snapshot
 FROM app.game_participants;
 --> statement-breakpoint
-CREATE VIEW api.achievement_game_fact_rules WITH (security_invoker = true) AS
+CREATE OR REPLACE VIEW api.achievement_game_fact_rules WITH (security_invoker = true) AS
 SELECT parent_rule.id AS rule_id, parent_rule.achievement_id, fact_rule.recipient,
   fact_rule.display_order, condition.id AS condition_id, condition.display_order AS condition_order,
   condition.fact_key, condition.operator, condition.condition_value
@@ -788,18 +808,6 @@ REVOKE ALL ON FUNCTION private.set_achievement_game_fact_rules(uuid, uuid, jsonb
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION private.create_achievement_with_rules(uuid, text, text, text, text, integer, jsonb) FROM PUBLIC;
 --> statement-breakpoint
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    GRANT SELECT ON app.achievement_game_fact_rules, app.achievement_game_fact_conditions,
-      app.game_fact_rule_snapshots, api.achievement_game_fact_rules TO authenticated;
-    REVOKE INSERT, UPDATE, DELETE ON app.achievement_game_fact_rules,
-      app.achievement_game_fact_conditions, app.game_fact_rule_snapshots,
-      app.achievement_automation_rules, app.game_achievement_rule_snapshots FROM authenticated;
-  END IF;
-END
-$$;
---> statement-breakpoint
 CREATE OR REPLACE FUNCTION private.update_achievement_with_rules(
   p_actor_player_id uuid,
   p_achievement_id uuid,
@@ -847,3 +855,19 @@ END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION private.update_achievement_with_rules(uuid, uuid, text, text, text, text, integer, timestamptz, integer, jsonb) FROM PUBLIC;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    GRANT SELECT ON app.achievement_game_fact_rules, app.achievement_game_fact_conditions,
+      app.game_fact_rule_snapshots, api.achievement_game_fact_rules TO authenticated;
+    REVOKE INSERT, UPDATE, DELETE ON app.achievement_game_fact_rules,
+      app.achievement_game_fact_conditions, app.game_fact_rule_snapshots,
+      app.achievement_automation_rules, app.game_achievement_rule_snapshots FROM authenticated;
+    REVOKE EXECUTE ON FUNCTION
+      private.create_achievement_with_rules(uuid, text, text, text, text, integer, jsonb),
+      private.update_achievement_with_rules(uuid, uuid, text, text, text, text, integer, timestamptz, integer, jsonb)
+      FROM authenticated;
+  END IF;
+END
+$$;

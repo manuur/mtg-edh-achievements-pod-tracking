@@ -94,6 +94,30 @@ describe.sequential("configurable automation database transactions", () => {
     expect(result.rows[0].allowed).toBe(true);
   });
 
+  it("replays migration 0013 over existing rule data and removes legacy write permissions", async () => {
+    const id = await achievement("migration-replay", [rule({ fact: "COMMANDER_CMC", operator: "EQ", value: 3 })]);
+    const gameId = await game("2026-08-20T20:00:00Z");
+    await db.exec(`
+      CREATE POLICY achievement_game_fact_rules_superuser_write ON app.achievement_game_fact_rules
+      FOR ALL USING (private.is_superuser()) WITH CHECK (private.is_superuser());
+      GRANT EXECUTE ON FUNCTION private.create_achievement_with_rules(uuid,text,text,text,text,integer,jsonb) TO authenticated;
+    `);
+
+    const source = readFileSync(resolve("drizzle/0013_configurable_achievement_rules.sql"), "utf8");
+    for (const statement of source.split("--> statement-breakpoint")) {
+      if (statement.trim()) await db.exec(statement);
+    }
+
+    expect(await grants(id)).toMatchObject([{ player_id: actor, game_id: gameId, revoked_at: null }]);
+    const result = await db.query<{ safe: boolean }>(`SELECT
+      NOT has_function_privilege('authenticated','private.create_achievement_with_rules(uuid,text,text,text,text,integer,jsonb)','EXECUTE')
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname='app' AND policyname='achievement_game_fact_rules_superuser_write'
+      ) AS safe`);
+    expect(result.rows[0].safe).toBe(true);
+  });
+
   it("validates typed numeric, color, boolean, and null combinations in PostgreSQL", async () => {
     const valid = [
       { fact: "COMMANDER_CMC", operator: "EQ", value: 0 },
