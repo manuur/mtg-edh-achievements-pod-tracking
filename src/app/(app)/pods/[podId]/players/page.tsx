@@ -8,11 +8,40 @@ export default async function PlayersPage({ params }: { params: Promise<{ podId:
   const { podId } = await params;
   const context = await requireUserContext();
   const [pod, members] = await Promise.all([getPod(context, podId), listMembers(context, podId)]);
+  const canManagePlayers = pod.role === "ADMIN";
+  const removedPlayers = members.filter((member) => member.status === "ARCHIVED");
+  const groups = [
+    { title: "POD members", players: members.filter((member) => member.status === "ACTIVE" && member.membershipType === "REGULAR") },
+    { title: "Invited players", players: members.filter((member) => member.status === "ACTIVE" && member.membershipType === "INVITED") },
+    ...(removedPlayers.length ? [{ title: "Removed players", players: removedPlayers }] : []),
+  ];
+
   return <div className="grid gap-6">
-    <PageHeader title="Players" description="Membership roles apply only inside this POD. Unclaimed players can still appear in games as Guests." />
-    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <Card className="overflow-hidden"><div className="hidden grid-cols-[1fr_120px_100px_220px] gap-3 border-b border-white/8 px-5 py-3 text-[10px] font-bold tracking-[.16em] text-stone-500 uppercase sm:grid"><span>Player</span><span>Account</span><span>Status</span><span>Access</span></div><div className="divide-y divide-white/7">{members.map((member) => <div key={member.playerId} className="grid gap-3 p-5 sm:grid-cols-[1fr_120px_100px_220px] sm:items-start"><div><Link href={`/players/${member.playerId}?podId=${podId}`} className="font-semibold hover:text-amber-200">{member.displayName}</Link><p className="mt-1 text-xs text-stone-500 sm:hidden">{member.role}</p></div><span className="pt-2 text-xs text-stone-400">{member.claimed ? "Claimed" : "Unclaimed"}</span><Badge tone={member.status === "ACTIVE" ? "green" : "neutral"} className="mt-1 w-fit">{member.status}</Badge>{pod.role === "ADMIN" ? <MemberActions podId={podId} playerId={member.playerId} role={member.role} status={member.status} claimed={member.claimed} version={member.version} /> : <Badge tone={member.role === "ADMIN" ? "amber" : member.role === "EDITOR" ? "violet" : "neutral"}>{member.role}</Badge>}</div>)}</div></Card>
-      {pod.role === "ADMIN" && <Card className="h-fit p-5"><h2 className="font-display mb-1 text-xl">Add player</h2><p className="mb-5 text-xs leading-5 text-stone-500">An exact Google email lets this profile be claimed later. No email is sent.</p><MemberForm podId={podId} /></Card>}
+    <PageHeader title="Players" description="Invited players can join games and have Guest access if they claim their profile. The leaderboard ranks POD members." />
+    <div className={canManagePlayers ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]" : "grid gap-6"}>
+      <div className="grid min-w-0 gap-4">
+        {groups.map(({ title, players }) => <Card key={title} className="overflow-hidden">
+          <h2 className="border-b border-white/8 px-5 py-3 font-display text-xl">{title}</h2>
+          {players.length ? <ul className="divide-y divide-white/7">
+            {players.map((player) => <li key={player.playerId} className="grid gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:items-start">
+              <div className="min-w-0">
+                <Link href={`/players/${player.playerId}?podId=${podId}`} className="break-words font-semibold hover:text-amber-200">{player.displayName}</Link>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <Badge tone={player.role === "ADMIN" ? "amber" : player.role === "EDITOR" ? "violet" : "neutral"}>{player.role}</Badge>
+                  <span className="text-xs text-stone-400">{player.claimed ? "Claimed" : "Unclaimed"}</span>
+                  {player.status === "ARCHIVED" && player.membershipType === "INVITED" && <Badge>Invited</Badge>}
+                </div>
+              </div>
+              {canManagePlayers && <MemberActions podId={podId} {...player} />}
+            </li>)}
+          </ul> : <p className="px-5 py-4 text-sm text-stone-500">No {title.toLowerCase()} yet.</p>}
+        </Card>)}
+      </div>
+      {canManagePlayers && <Card className="h-fit p-5">
+        <h2 className="font-display mb-1 text-xl">Add player</h2>
+        <p className="mb-5 text-xs leading-5 text-stone-500">An exact Google email lets this profile be claimed later.</p>
+        <MemberForm podId={podId} />
+      </Card>}
     </div>
   </div>;
 }

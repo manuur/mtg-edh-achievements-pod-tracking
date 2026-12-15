@@ -31,25 +31,25 @@ export function PodLeaderboard({ leaders, achievementLeaders, podId }: {
   const [ranking, setRanking] = useState<Ranking>("effective");
   const activeTab = tabs.find((tab) => tab.id === ranking)!;
   const sorted = useMemo(
-    () => ranking === "achievements" ? [] : sortPodLeaders(leaders, ranking).slice(0, 5),
+    () => ranking === "achievements" ? [] : sortPodLeaders(leaders, ranking),
     [leaders, ranking],
   );
   const sortedAchievements = useMemo(
-    () => sortPodAchievementLeaders(achievementLeaders).slice(0, 5),
+    () => sortPodAchievementLeaders(achievementLeaders),
     [achievementLeaders],
   );
 
   return <section aria-label="POD player leaderboard">
     <p className="text-xs font-bold tracking-[.16em] text-violet-300 uppercase">Leaderboard</p>
     <h2 className="font-display mt-1 text-2xl">Player rankings</h2>
-    <div role="tablist" aria-label="Leaderboard ranking" className="mt-4 flex gap-1 overflow-x-auto rounded-xl border border-white/8 bg-black/10 p-1">
+    <div role="tablist" aria-label="Leaderboard ranking" className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-white/8 bg-black/10 p-1 sm:flex sm:overflow-x-auto">
       {tabs.map((tab) => <button
         key={tab.id}
         type="button"
         role="tab"
         aria-selected={ranking === tab.id}
         onClick={() => setRanking(tab.id)}
-        className={`min-h-8 shrink-0 rounded-lg px-2.5 text-[11px] font-semibold transition ${ranking === tab.id ? "bg-violet-300/15 text-violet-200" : "text-stone-500 hover:bg-white/6 hover:text-white"}`}
+        className={`min-h-10 min-w-0 rounded-lg px-2.5 text-[11px] font-semibold transition sm:min-h-8 sm:shrink-0 ${ranking === tab.id ? "bg-violet-300/15 text-violet-200" : "text-stone-500 hover:bg-white/6 hover:text-white"}`}
       >{tab.label}</button>)}
     </div>
     <p className="mt-3 text-xs text-stone-500">{activeTab.description}</p>
@@ -76,8 +76,7 @@ export function PodLeaderboard({ leaders, achievementLeaders, podId }: {
           <div className="shrink-0 text-right"><p className="font-display text-lg text-amber-200">{primary}</p>{!eligible && <p className="text-[9px] font-bold tracking-wide text-stone-600 uppercase">Unranked</p>}</div>
         </li>;
       })}
-      {ranking === "achievements" && !sortedAchievements.length && <li className="py-8 text-center text-sm text-stone-500">Add POD members to start the board.</li>}
-      {ranking !== "achievements" && !sorted.length && <li className="py-8 text-center text-sm text-stone-500">Play a game to start the board.</li>}
+      {!leaders.length && <li className="py-8 text-center text-sm text-stone-500">Add POD members to start the board.</li>}
     </ol>
   </section>;
 }

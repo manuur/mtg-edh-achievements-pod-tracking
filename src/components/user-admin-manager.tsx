@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useLoadingRouter } from "@/lib/loading-router";
 import { Search, ShieldCheck, Trash2, UserRoundCheck, UserRoundX, X } from "lucide-react";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
-import { Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { ActionError, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 import type { AdminUserSummary, HardDeletePlayerResult } from "@/server/admin";
 
 export function UserAdminManager({ users }: { users: AdminUserSummary[] }) {
@@ -78,9 +78,10 @@ export function UserAdminManager({ users }: { users: AdminUserSummary[] }) {
           <input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className={`${inputClass} mt-3 border-red-400/20 focus:border-red-300/60 focus:ring-red-300/10`} autoComplete="off" />
         </Field>
         <Button type="button" variant="danger" className="mt-4 w-full" disabled={pending || confirmation !== `DELETE ${target.displayName}`} onClick={hardDelete}>{pending ? "Deleting..." : "Permanently delete player"}</Button>
+        <ActionError message={error} className="mt-2" />
       </Card> : <Card className="p-5"><div className="flex items-center gap-2 text-emerald-200"><UserRoundCheck className="size-5" /><h2 className="font-display text-xl">Deletion guard</h2></div><p className="mt-3 text-sm leading-6 text-stone-500">Select a player to inspect the exact impact. Your singleton Superadmin identity is protected from application deletion.</p></Card>}
       {result && <Card className="border-emerald-400/20 p-5"><p className="font-semibold text-emerald-200">{result.displayName} was permanently deleted.</p><p className="mt-2 text-xs leading-5 text-stone-500">Removed {result.gamesDeleted} games, {result.decksDeleted} decks, {result.membershipsDeleted} memberships, and {result.grantsDeleted} achievement grants.</p></Card>}
-      {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+
     </div>
   </div>;
 }

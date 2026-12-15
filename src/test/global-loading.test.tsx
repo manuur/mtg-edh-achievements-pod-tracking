@@ -10,11 +10,13 @@ import {
 
 afterEach(() => {
   clearGlobalLoading();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("global blocking loader", () => {
   it("blocks and hides application content until every operation finishes", () => {
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
     render(<GlobalLoadingProvider><button>Application action</button></GlobalLoadingProvider>);
     let finishFirst: () => void = () => undefined;
     let finishSecond: () => void = () => undefined;
@@ -24,6 +26,8 @@ describe("global blocking loader", () => {
       finishSecond = beginGlobalLoading("Saving changes…");
     });
     expect(screen.getByRole("status", { name: "Saving changes…" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Saving changes…" })).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(screen.getByText("Application action").parentElement).toHaveAttribute("inert");
 
     act(() => finishSecond());

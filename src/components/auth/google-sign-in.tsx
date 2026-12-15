@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLoadingRouter } from "@/lib/loading-router";
 import { authClient } from "@/lib/auth/client";
 import { withGlobalLoading } from "@/lib/loading";
-import { Button } from "@/components/ui";
+import { ActionError, Button } from "@/components/ui";
 
 export function GoogleSignIn({ devBypass = false }: { devBypass?: boolean }) {
   const router = useLoadingRouter();
@@ -29,5 +29,5 @@ export function GoogleSignIn({ devBypass = false }: { devBypass?: boolean }) {
     }
   }
 
-  return <div className="grid gap-3"><Button onClick={signIn} disabled={pending} className="w-full">{pending ? "Opening Google…" : devBypass ? "Enter local workspace" : "Continue with Google"}</Button>{error && <p role="alert" className="text-sm text-red-300">{error}</p>}</div>;
+  return <div className="grid gap-3"><Button onClick={signIn} disabled={pending} className="w-full">{pending ? "Opening Google…" : devBypass ? "Enter local workspace" : "Continue with Google"}</Button><ActionError message={error} /></div>;
 }

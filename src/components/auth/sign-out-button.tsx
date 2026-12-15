@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ActionError } from "@/components/ui";
 import { LogOut } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 import { withGlobalLoading } from "@/lib/loading";
@@ -35,6 +36,6 @@ export function SignOutButton() {
       <LogOut className="size-3.5" />
       {pending ? "Signing out…" : "Sign out"}
     </button>
-    {error && <p role="alert" className="mt-1 px-2 text-xs text-red-300">{error}</p>}
+    <ActionError message={error} className="mt-2" />
   </div>;
 }

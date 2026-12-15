@@ -78,6 +78,7 @@ export async function listMembers(context: UserContext, podId: string) {
     displayName: players.displayName,
     claimed: sql<boolean>`${players.authUserId} is not null`.as("claimed"),
     role: podMemberships.role,
+    membershipType: podMemberships.membershipType,
     status: podMemberships.status,
     version: podMemberships.version,
     archivedAt: podMemberships.archivedAt,
@@ -97,6 +98,7 @@ export async function addMember(context: UserContext, podId: string, input: z.in
       p_display_name: input.displayName,
       p_claim_email: input.email,
       p_role: input.role,
+      p_membership_type: input.membershipType,
     })) as string | null;
     if (!playerId) throw new AppError(500, "INTERNAL_ERROR", "The POD member could not be added.");
     return { playerId };
@@ -107,7 +109,8 @@ export async function addMember(context: UserContext, podId: string, input: z.in
       ${context.player.id}::uuid,
       ${input.displayName},
       ${input.email},
-      ${input.role}::app.pod_role
+      ${input.role}::app.pod_role,
+      ${input.membershipType}::text
     ) as player_id
   `);
   const playerId = result.rows[0]?.player_id;
@@ -132,7 +135,13 @@ export async function updateMember(context: UserContext, podId: string, playerId
     where: and(eq(podMemberships.podId, podId), eq(podMemberships.playerId, playerId)),
   });
   if (!current) throw new AppError(404, "NOT_FOUND", "Member not found.");
-  const removingAdmin = current.role === "ADMIN" && (input.role && input.role !== "ADMIN" || input.status === "ARCHIVED");
+  const role = input.membershipType === "INVITED" ? "GUEST" : input.role;
+  const membershipType = input.membershipType ?? current.membershipType;
+  if (membershipType === "INVITED" && role && role !== "GUEST") {
+    throw new AppError(422, "VALIDATION_ERROR", "Make the invited player a POD member before changing their access role.");
+  }
+  const removingAdmin = current.role === "ADMIN" && current.status === "ACTIVE" && !current.archivedAt
+    && ((role && role !== "ADMIN") || input.status === "ARCHIVED");
   if (removingAdmin && await activeAdminCount(context, podId) <= 1) {
     throw new AppError(409, "CONFLICT", "The final Administrator cannot be removed or demoted.");
   }
@@ -155,17 +164,18 @@ export async function updateMember(context: UserContext, podId: string, playerId
     }
     return current;
   }
-  if (input.role && input.role !== "GUEST") {
+  if (role && role !== "GUEST") {
     const target = await db.query.players.findFirst({ where: eq(players.id, playerId) });
     if (!target?.authUserId) throw new AppError(422, "VALIDATION_ERROR", "The player must claim their profile first.");
   }
   const [updated] = await db.update(podMemberships).set({
-    ...(input.role && { role: input.role }),
+    ...(role && { role }),
+    ...(input.membershipType && { membershipType }),
     ...(input.status && { status: input.status, archivedAt: input.status === "ARCHIVED" ? new Date() : null }),
     updatedAt: new Date(), version: input.version + 1,
   }).where(and(eq(podMemberships.podId, podId), eq(podMemberships.playerId, playerId), eq(podMemberships.version, input.version))).returning();
   if (!updated) throw new AppError(409, "CONFLICT", "The membership was changed by another administrator.");
-  await writeAudit({ context, podId, action: "MEMBER_UPDATED", entityType: "player", entityId: playerId, metadata: { role: input.role, status: input.status } });
+  await writeAudit({ context, podId, action: "MEMBER_UPDATED", entityType: "player", entityId: playerId, metadata: { role, status: input.status, membershipType: input.membershipType } });
   return updated;
 }
 

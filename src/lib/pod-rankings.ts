@@ -18,6 +18,22 @@ export type PodAchievementLeaderboardEntry = {
 
 export type PodGameRanking = "played" | "wins" | "effective";
 
+export function getPodGameLeaders(
+  leaders: PodLeaderboardEntry[],
+  roster: Pick<PodLeaderboardEntry, "player_id" | "display_name">[],
+): PodLeaderboardEntry[] {
+  const leadersByPlayer = new Map(leaders.map((leader) => [leader.player_id, leader]));
+  return roster.map(({ player_id, display_name }) => leadersByPlayer.get(player_id) ?? {
+    player_id,
+    display_name,
+    games: 0,
+    wins: 0,
+    draws: 0,
+    win_rate: 0,
+    participation_share: 0,
+  });
+}
+
 function compareName(a: { display_name: string }, b: { display_name: string }) {
   return a.display_name.localeCompare(b.display_name);
 }
