@@ -99,6 +99,13 @@
       "when": 1788393601000,
       "tag": "0013_configurable_achievement_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797292800000,
+      "tag": "0014_pod_membership_type",
+      "breakpoints": true
     }
   ]
 }

@@ -20,8 +20,9 @@ import { CSS } from "@dnd-kit/utilities";
 import { useMemo, useRef, useState } from "react";
 import { Archive, FileUp, GripVertical, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { AchievementRuleBuilder } from "@/components/achievement-rule-builder";
-import { Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { ActionError, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 import type { AchievementGameFactRule } from "@/lib/achievement-rules";
+import { useActionError } from "@/lib/action-error";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
 import { requiredAchievementRoles, type GameModeCatalogItem, type GameParticipantRole } from "@/lib/game-modes";
 import { withGlobalLoading } from "@/lib/loading";
@@ -63,7 +64,8 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
   const [catalog, setCatalog] = useState(achievements);
   const [categoryList, setCategoryList] = useState(categories);
   const [modeCatalog, setModeCatalog] = useState(gameModes);
-  const [error, setError] = useState<string>();
+  const errors = useActionError();
+  const { clearError, showError, errorFor } = errors;
   const [pending, setPending] = useState(false);
   const [preview, setPreview] = useState<unknown[]>([]);
   const [csv, setCsv] = useState("");
@@ -82,7 +84,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
 
   function beginEditing(achievement: CatalogAchievement) {
     setEditing(achievement);
-    setError(undefined);
+    clearError();
     window.requestAnimationFrame(() => {
       const editor = editorRef.current;
       if (!editor) return;
@@ -108,7 +110,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
   }
 
   async function create(formData: FormData) {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       const fields = await readFields(formData, resolveCategory);
       const lastOrder = catalog.filter((achievement) => achievement.category === fields.category)
@@ -119,13 +121,13 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
       });
       setFormRevision((current) => current + 1);
       router.refresh();
-    } catch (cause) { setError(message(cause, "Could not create the achievement.")); }
+    } catch (cause) { showError("editor", message(cause, "Could not create the achievement.")); }
     finally { setPending(false); }
   }
 
   async function save(formData: FormData) {
     if (!editing) return;
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       const fields = await readFields(formData, resolveCategory);
       const categoryChanged = fields.category !== editing.category;
@@ -136,7 +138,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
         body: JSON.stringify({ ...fields, ...(categoryChanged && { displayOrder: targetLastOrder + 10 }), version: editing.version }),
       });
       setEditing(undefined); router.refresh();
-    } catch (cause) { setError(message(cause, "Could not save the achievement.")); }
+    } catch (cause) { showError("editor", message(cause, "Could not save the achievement.")); }
     finally { setPending(false); }
   }
 
@@ -148,7 +150,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
     if (oldIndex < 0 || newIndex < 0) return;
     const reordered = arrayMove(previous, oldIndex, newIndex);
     setCategoryList(reordered);
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       const updated = await apiRequest<AchievementCategory[]>("/api/v1/admin/achievement-categories/reorder", {
         method: "PATCH",
@@ -157,7 +159,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
       setCategoryList(updated);
     } catch (cause) {
       setCategoryList(previous);
-      setError(message(cause, "Could not reorder the categories."));
+      showError(`categories:${event.active.id}`, message(cause, "Could not reorder the categories."));
     } finally { setPending(false); }
   }
 
@@ -165,7 +167,7 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
     const previous = catalog;
     const otherAchievements = catalog.filter((achievement) => achievement.category !== category.name);
     setCatalog([...otherAchievements, ...reordered]);
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       const updated = await apiRequest<CatalogAchievement[]>("/api/v1/admin/achievements/reorder", {
         method: "PATCH",
@@ -177,50 +179,50 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
       setCatalog([...otherAchievements, ...updated.map((achievement) => ({ ...achievement, gameFactRules: previous.find((candidate) => candidate.id === achievement.id)?.gameFactRules ?? [] }))]);
     } catch (cause) {
       setCatalog(previous);
-      setError(message(cause, `Could not reorder ${category.name}.`));
+      showError(`achievements:${category.id}`, message(cause, `Could not reorder ${category.name}.`));
     } finally { setPending(false); }
   }
 
   async function setArchived(item: CatalogAchievement, archived: boolean) {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest(`/api/v1/admin/achievements/${item.id}`, {
         method: archived ? "DELETE" : "PATCH",
         body: JSON.stringify(archived ? { version: item.version } : { version: item.version, archived: false }),
       });
       router.refresh();
-    } catch (cause) { setError(message(cause, "Could not update the achievement.")); }
+    } catch (cause) { showError(`archive:${item.id}`, message(cause, "Could not update the achievement.")); }
     finally { setPending(false); }
   }
 
   async function hardDelete() {
     if (!deleting) return;
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest(`/api/v1/admin/achievements/${deleting.id}/hard-delete`, {
         method: "DELETE",
         body: JSON.stringify({ version: deleting.version, confirmation: deleteConfirmation }),
       });
       setDeleting(undefined); setDeleteConfirmation(""); router.refresh();
-    } catch (cause) { setError(message(cause, "Could not permanently delete the achievement.")); }
+    } catch (cause) { showError("delete", message(cause, "Could not permanently delete the achievement.")); }
     finally { setPending(false); }
   }
 
   async function previewCsv() {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       const data = await apiRequest<{ records: unknown[] }>("/api/v1/admin/achievements/import", { method: "POST", body: JSON.stringify({ csv, preview: true }) });
       setPreview(data.records);
-    } catch (cause) { setError(message(cause, "Invalid CSV.")); }
+    } catch (cause) { showError("preview", message(cause, "Invalid CSV.")); }
     finally { setPending(false); }
   }
 
   async function commitCsv() {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest("/api/v1/admin/achievements/import", { method: "POST", body: JSON.stringify({ csv, preview: false }) });
       setCsv(""); setPreview([]); router.refresh();
-    } catch (cause) { setError(message(cause, "Import failed.")); }
+    } catch (cause) { showError("import", message(cause, "Import failed.")); }
     finally { setPending(false); }
   }
 
@@ -236,8 +238,6 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
         <p className="max-w-sm text-xs leading-5 text-stone-500">Drag the dotted handles to reorder categories or the achievements inside them. Focus a handle and use Space plus the arrow keys for keyboard sorting.</p>
       </div>
 
-      {error && <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/8 p-3 text-sm text-red-300">{error}</p>}
-
       <DndContext sensors={categorySensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorderCategories(event)}>
         <SortableContext items={categoryList.map((category) => category.id)} strategy={verticalListSortingStrategy}>
           <div className="grid min-w-0 gap-4">
@@ -246,10 +246,11 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
               category={category}
               achievements={categoryAchievements}
               pending={pending}
+              errorFor={errorFor}
               onReorder={(reordered) => void reorderCategoryAchievements(category, reordered)}
               onEdit={beginEditing}
               onArchive={(achievement) => void setArchived(achievement, !achievement.archivedAt)}
-              onDelete={(achievement) => { setDeleting(achievement); setDeleteConfirmation(""); setError(undefined); }}
+              onDelete={(achievement) => { setDeleting(achievement); setDeleteConfirmation(""); clearError(); }}
             />)}
           </div>
         </SortableContext>
@@ -257,18 +258,22 @@ export function AchievementCatalogManager({ achievements, categories, gameModes 
     </section>
 
     <div className="grid h-fit min-w-0 gap-5">
-      <div id="achievement-editor" ref={editorRef} className="scroll-mt-24"><Card className="p-5"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2">{editing ? <Pencil className="size-4 text-violet-200" /> : <Plus className="size-4 text-amber-200" />}<h2 className="font-display text-xl">{editing ? "Edit achievement" : "Add achievement"}</h2></div>{editing && <button type="button" onClick={() => setEditing(undefined)} aria-label="Cancel editing" className="text-stone-500 hover:text-white"><X className="size-4" /></button>}</div><AchievementForm key={`${editing?.id ?? "new"}:${formRevision}`} item={editing} categories={categoryList} gameModes={modeCatalog} pending={pending} action={editing ? save : create} /></Card></div>
-      <AchievementModeMappings achievements={catalog} gameModes={modeCatalog} pending={pending} setPending={setPending} setError={setError} onSaved={(mode) => setModeCatalog((current) => current.map((candidate) => candidate.code === mode.code ? mode : candidate))} />
-      <Card className="p-5"><div className="mb-4 flex items-center gap-2"><FileUp className="size-4 text-violet-200" /><h2 className="font-display text-xl">CSV import</h2></div><input type="file" accept=".csv,text/csv" onChange={(event) => void readCsv(event.target.files?.[0])} className="mb-3 block w-full text-xs text-stone-500 file:mr-3 file:rounded-lg file:border-0 file:bg-white/8 file:px-3 file:py-2 file:text-stone-300" /><textarea value={csv} onChange={(event) => setCsv(event.target.value)} rows={5} className={`${inputClass} h-auto py-3 font-mono text-xs`} placeholder="code,name,description,category,display_order" /><div className="mt-3 flex gap-2"><Button type="button" variant="secondary" disabled={!csv || pending} onClick={previewCsv}>Preview</Button>{preview.length > 0 && <Button type="button" disabled={pending} onClick={commitCsv}>Import {preview.length}</Button>}</div>{preview.length > 0 && <p className="mt-3 text-xs text-emerald-300">Validated {preview.length} rows. Commit will be transactional.</p>}</Card>
-      {deleting && <Card className="border-red-400/20 p-5"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-2 text-red-200"><Trash2 className="size-5" /><h2 className="font-display text-xl">Permanent deletion</h2></div><button type="button" onClick={() => setDeleting(undefined)} aria-label="Cancel deletion" className="text-stone-500 hover:text-white"><X className="size-4" /></button></div><p className="mt-3 text-sm leading-6 text-stone-400">This removes <strong className="text-white">{deleting.name}</strong> and every POD/player grant of it. Audit events remain.</p><Field label={<>Type <code className="text-red-200">DELETE {deleting.code}</code> to confirm</>}><input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className={`${inputClass} mt-3 border-red-400/20 focus:border-red-300/60 focus:ring-red-300/10`} autoComplete="off" /></Field><Button type="button" variant="danger" className="mt-4 w-full" disabled={pending || deleteConfirmation !== `DELETE ${deleting.code}`} onClick={hardDelete}>{pending ? "Deleting..." : "Permanently delete achievement"}</Button></Card>}
+      <div id="achievement-editor" ref={editorRef} className="scroll-mt-24"><Card className="p-5"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2">{editing ? <Pencil className="size-4 text-violet-200" /> : <Plus className="size-4 text-amber-200" />}<h2 className="font-display text-xl">{editing ? "Edit achievement" : "Add achievement"}</h2></div>{editing && <button type="button" onClick={() => { setEditing(undefined); clearError(); }} aria-label="Cancel editing" className="text-stone-500 hover:text-white"><X className="size-4" /></button>}</div><AchievementForm key={`${editing?.id ?? "new"}:${formRevision}`} item={editing} categories={categoryList} gameModes={modeCatalog} pending={pending} error={errorFor("editor")} action={editing ? save : create} /></Card></div>
+      <AchievementModeMappings achievements={catalog} gameModes={modeCatalog} pending={pending} setPending={setPending} errors={errors} onSaved={(mode) => setModeCatalog((current) => current.map((candidate) => candidate.code === mode.code ? mode : candidate))} />
+      <Card className="p-5"><div className="mb-4 flex items-center gap-2"><FileUp className="size-4 text-violet-200" /><h2 className="font-display text-xl">CSV import</h2></div><input type="file" accept=".csv,text/csv" onChange={(event) => void readCsv(event.target.files?.[0])} className="mb-3 block w-full text-xs text-stone-500 file:mr-3 file:rounded-lg file:border-0 file:bg-white/8 file:px-3 file:py-2 file:text-stone-300" /><textarea value={csv} onChange={(event) => setCsv(event.target.value)} rows={5} className={`${inputClass} h-auto py-3 font-mono text-xs`} placeholder="code,name,description,category,display_order" /><div className="mt-3 flex flex-wrap items-start gap-2">
+        <div className="grid gap-2 justify-items-start"><Button type="button" variant="secondary" disabled={!csv || pending} onClick={previewCsv}>Preview</Button><ActionError message={errorFor("preview")} /></div>
+        {preview.length > 0 && <div className="grid gap-2 justify-items-start"><Button type="button" disabled={pending} onClick={commitCsv}>Import {preview.length}</Button><ActionError message={errorFor("import")} /></div>}
+      </div>{preview.length > 0 && <p className="mt-3 text-xs text-emerald-300">Validated {preview.length} rows. Commit will be transactional.</p>}</Card>
+      {deleting && <Card className="border-red-400/20 p-5"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-2 text-red-200"><Trash2 className="size-5" /><h2 className="font-display text-xl">Permanent deletion</h2></div><button type="button" onClick={() => setDeleting(undefined)} aria-label="Cancel deletion" className="text-stone-500 hover:text-white"><X className="size-4" /></button></div><p className="mt-3 text-sm leading-6 text-stone-400">This removes <strong className="text-white">{deleting.name}</strong> and every POD/player grant of it. Audit events remain.</p><Field label={<>Type <code className="text-red-200">DELETE {deleting.code}</code> to confirm</>}><input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className={`${inputClass} mt-3 border-red-400/20 focus:border-red-300/60 focus:ring-red-300/10`} autoComplete="off" /></Field><Button type="button" variant="danger" className="mt-4 w-full" disabled={pending || deleteConfirmation !== `DELETE ${deleting.code}`} onClick={hardDelete}>{pending ? "Deleting..." : "Permanently delete achievement"}</Button><ActionError message={errorFor("delete")} className="mt-2" /></Card>}
     </div>
   </div>;
 }
 
-function SortableCategoryGroup({ category, achievements, pending, onReorder, onEdit, onArchive, onDelete }: {
+function SortableCategoryGroup({ category, achievements, pending, errorFor, onReorder, onEdit, onArchive, onDelete }: {
   category: AchievementCategory;
   achievements: CatalogAchievement[];
   pending: boolean;
+  errorFor: (action: string) => string | undefined;
   onReorder: (achievements: CatalogAchievement[]) => void;
   onEdit: (achievement: CatalogAchievement) => void;
   onArchive: (achievement: CatalogAchievement) => void;
@@ -293,26 +298,29 @@ function SortableCategoryGroup({ category, achievements, pending, onReorder, onE
       <div className="min-w-0 flex-1"><h3 className="font-display truncate text-xl text-stone-100">{category.name}</h3><p className="mt-0.5 text-xs text-stone-500">Drag this header to reorder the category.</p></div>
       <Badge>{achievements.length} {achievements.length === 1 ? "achievement" : "achievements"}</Badge>
     </header>
+    <ActionError message={errorFor(`categories:${category.id}`) ?? errorFor(`achievements:${category.id}`)} className="m-3" />
     <DndContext sensors={achievementSensors} collisionDetection={closestCenter} onDragEnd={handleAchievementDragEnd}>
       <SortableContext items={achievements.map((achievement) => achievement.id)} strategy={verticalListSortingStrategy}>
-        {achievements.length ? <div className="divide-y divide-white/7">{achievements.map((achievement) => <SortableAchievementRow key={achievement.id} achievement={achievement} pending={pending} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} />)}</div> : <p className="p-5 text-sm text-stone-500">No achievements in this category yet.</p>}
+        {achievements.length ? <div className="divide-y divide-white/7">{achievements.map((achievement) => <SortableAchievementRow key={achievement.id} achievement={achievement} pending={pending} error={errorFor(`archive:${achievement.id}`)} onEdit={onEdit} onArchive={onArchive} onDelete={onDelete} />)}</div> : <p className="p-5 text-sm text-stone-500">No achievements in this category yet.</p>}
       </SortableContext>
     </DndContext>
   </Card></div>;
 }
 
-function SortableAchievementRow({ achievement, pending, onEdit, onArchive, onDelete }: {
+function SortableAchievementRow({ achievement, pending, error, onEdit, onArchive, onDelete }: {
   achievement: CatalogAchievement;
   pending: boolean;
+  error?: string;
   onEdit: (achievement: CatalogAchievement) => void;
   onArchive: (achievement: CatalogAchievement) => void;
   onDelete: (achievement: CatalogAchievement) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: achievement.id, disabled: pending });
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`flex min-w-0 items-start gap-2 p-4 sm:gap-3 sm:p-5 ${isDragging ? "relative z-10 bg-stone-950 opacity-70 shadow-xl" : ""}`}>
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 p-4 sm:gap-3 sm:p-5 ${isDragging ? "relative z-10 bg-stone-950 opacity-70 shadow-xl" : ""}`}>
     <DragHandle label={`Move ${achievement.name}`} disabled={pending} attributes={attributes} listeners={listeners} />
     <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h4 className="min-w-0 break-words font-semibold">{achievement.name}</h4>{achievement.archivedAt && <Badge>Archived</Badge>}{(achievement.automaticRuleCount ?? 0) > 0 && <Badge><Sparkles className="size-3" />Automatic · {achievement.automaticRuleCount}</Badge>}</div><p className="mt-1 break-words text-sm text-stone-500">{achievement.description || "No description"}</p><code className="mt-2 block break-all text-[11px] text-stone-600">{achievement.code}</code></div>
     <div className="flex shrink-0 flex-col gap-1 sm:flex-row"><button type="button" disabled={pending} onClick={() => onEdit(achievement)} aria-label={`Edit ${achievement.name}`} className="grid size-9 place-items-center rounded-lg text-stone-500 hover:bg-white/7 hover:text-white"><Pencil className="size-4" /></button><button type="button" disabled={pending} onClick={() => onArchive(achievement)} aria-label={`${achievement.archivedAt ? "Restore" : "Archive"} ${achievement.name}`} className="grid size-9 place-items-center rounded-lg text-stone-500 hover:bg-white/7 hover:text-white">{achievement.archivedAt ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}</button><button type="button" disabled={pending} onClick={() => onDelete(achievement)} aria-label={`Permanently delete ${achievement.name}`} className="grid size-9 place-items-center rounded-lg text-stone-500 hover:bg-red-400/10 hover:text-red-300"><Trash2 className="size-4" /></button></div>
+    <ActionError message={error} className="col-span-full" />
   </div>;
 }
 
@@ -332,11 +340,12 @@ function DragHandle({ label, disabled, attributes, listeners }: {
   ><GripVertical aria-hidden="true" className="size-4" /></button>;
 }
 
-function AchievementForm({ item, categories, gameModes, pending, action }: {
+function AchievementForm({ item, categories, gameModes, pending, error, action }: {
   item?: CatalogAchievement;
   categories: AchievementCategory[];
   gameModes: GameModeCatalogItem[];
   pending: boolean;
+  error?: string;
   action: (data: FormData) => void | Promise<void>;
 }) {
   const initialCategory = categories.find((category) => category.name === item?.category)?.id ?? categories[0]?.id ?? NEW_CATEGORY;
@@ -351,15 +360,16 @@ function AchievementForm({ item, categories, gameModes, pending, action }: {
     <input type="hidden" name="gameFactRules" value={JSON.stringify(gameFactRules)} />
     <AchievementRuleBuilder rules={gameFactRules} gameModes={gameModes} onChange={setGameFactRules} disabled={pending} />
     <Button disabled={pending}>{item ? "Save achievement" : "Add achievement"}</Button>
+    <ActionError message={error} />
   </form>;
 }
 
-function AchievementModeMappings({ achievements, gameModes, pending, setPending, setError, onSaved }: {
+function AchievementModeMappings({ achievements, gameModes, pending, setPending, errors, onSaved }: {
   achievements: CatalogAchievement[];
   gameModes: GameModeCatalogItem[];
   pending: boolean;
   setPending: (pending: boolean) => void;
-  setError: (error: string | undefined) => void;
+  errors: ReturnType<typeof useActionError>;
   onSaved: (mode: GameModeCatalogItem) => void;
 }) {
   const [selections, setSelections] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(gameModes.map((mode) => [mode.code, selectionForMode(mode)])));
@@ -372,7 +382,7 @@ function AchievementModeMappings({ achievements, gameModes, pending, setPending,
     const slots = slotsForMode(mode);
     const nextSelection = selections[mode.code] ?? {};
     if (slots.some((slot) => slot.required && !nextSelection[slot.key])) {
-      setError(`Choose an achievement for every required ${mode.name} role.`);
+      errors.showError(`mapping:${mode.code}`, `Choose an achievement for every required ${mode.name} role.`);
       return;
     }
     const replacements = slots.filter((slot) => {
@@ -387,7 +397,7 @@ function AchievementModeMappings({ achievements, gameModes, pending, setPending,
     }).join("\n");
     if (replacements.length && !window.confirm(`Replace ${mode.name} mappings?\n${replacementDetails}\nExisting games keep their saved rules.`)) return;
 
-    setPending(true); setError(undefined);
+    setPending(true); errors.clearError();
     try {
       const winAchievementRules = slots.flatMap((slot) => nextSelection[slot.key] ? [{
         winnerRole: slot.role,
@@ -407,7 +417,7 @@ function AchievementModeMappings({ achievements, gameModes, pending, setPending,
       });
       setSelections((current) => ({ ...current, [mode.code]: selectionForMode(updated) }));
       onSaved(updated);
-    } catch (cause) { setError(message(cause, `Could not save ${mode.name} achievement mappings.`)); }
+    } catch (cause) { errors.showError(`mapping:${mode.code}`, message(cause, `Could not save ${mode.name} achievement mappings.`)); }
     finally { setPending(false); }
   }
 
@@ -421,6 +431,7 @@ function AchievementModeMappings({ achievements, gameModes, pending, setPending,
           <div className="mt-3 grid gap-3">
             {slots.map((slot) => <Field key={slot.key} label={`${slot.label}${slot.required ? " · required" : " · optional"}`}><select value={selections[mode.code]?.[slot.key] ?? ""} disabled={pending} onChange={(event) => setSelections((current) => ({ ...current, [mode.code]: { ...current[mode.code], [slot.key]: event.target.value } }))} className={inputClass}><option value="">{slot.required ? "Choose achievement" : "No automatic mode achievement"}</option>{achievementGroups.map((group) => <optgroup key={group.category} label={group.category}>{group.achievements.map((achievement) => <option key={achievement.id} value={achievement.id}>{achievement.name}</option>)}</optgroup>)}</select></Field>)}
             <Button type="button" variant="secondary" disabled={pending} onClick={() => void saveMode(mode)}>Save {mode.name} mappings</Button>
+            <ActionError message={errors.errorFor(`mapping:${mode.code}`)} />
           </div>
         </details>;
       })}

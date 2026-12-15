@@ -18,6 +18,7 @@ import {
 import { THEME_PREFERENCES } from "@/lib/theme-types";
 import { GAME_PARTICIPANT_ROLES, GAME_WINNING_CRITERIA, MONARCHY_BANDIT_RULES } from "@/lib/game-modes";
 import type { BuiltInGameMode } from "@/lib/game-modes";
+import { POD_MEMBERSHIP_TYPES } from "@/lib/pod-membership";
 
 export const appSchema = pgSchema("app");
 export const privateSchema = pgSchema("private");
@@ -111,6 +112,7 @@ export const podMemberships = appSchema.table("pod_memberships", {
   podId: uuid("pod_id").notNull().references(() => pods.id),
   playerId: uuid("player_id").notNull().references(() => players.id),
   role: podRole("role").notNull().default("GUEST"),
+  membershipType: text("membership_type", { enum: POD_MEMBERSHIP_TYPES }).notNull().default("REGULAR"),
   status: membershipStatus("status").notNull().default("ACTIVE"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -118,6 +120,7 @@ export const podMemberships = appSchema.table("pod_memberships", {
   version: integer("version").notNull().default(1),
 }, (table) => [
   primaryKey({ columns: [table.podId, table.playerId] }),
+  check("pod_memberships_type_valid", sql`${table.membershipType} = 'REGULAR' or (${table.membershipType} = 'INVITED' and ${table.role} = 'GUEST')`),
   index("pod_memberships_player_idx").on(table.playerId, table.status),
   index("pod_memberships_pod_role_idx").on(table.podId, table.status, table.role),
 ]);

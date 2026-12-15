@@ -40,6 +40,11 @@ export function Field({ label, error, children }: { label: ReactNode; error?: st
   return <label className="grid gap-2 text-sm font-medium text-stone-300"><span>{label}</span>{children}{error && <span className="text-xs text-red-300">{error}</span>}</label>;
 }
 
+export function ActionError({ message, className }: { message?: string; className?: string }) {
+  if (!message) return null;
+  return <p role="alert" className={cn("rounded-xl border border-red-400/20 bg-red-400/8 px-3 py-2 text-sm break-words text-red-300", className)}>{message}</p>;
+}
+
 export const inputClass = "h-11 w-full rounded-xl border border-white/10 bg-black/20 px-3.5 text-sm text-white outline-none transition placeholder:text-stone-600 focus:border-amber-300/60 focus:ring-2 focus:ring-amber-300/10";
 
 export function PageHeader({ eyebrow, title, description, action }: { eyebrow?: string; title: string; description?: string; action?: ReactNode }) {

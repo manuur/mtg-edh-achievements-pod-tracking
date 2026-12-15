@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { PodLeaderboard, type PodAchievementLeaderboardEntry, type PodLeaderboardEntry } from "@/components/pod-leaderboard";
-import { getPodPlayerRanks } from "@/lib/pod-rankings";
+import { getPodGameLeaders, getPodPlayerRanks } from "@/lib/pod-rankings";
 
 const leader = (player_id: string, display_name: string, games: number, wins: number): PodLeaderboardEntry => ({
   player_id,
@@ -39,6 +39,8 @@ function rankedNames() {
 }
 
 describe("POD leaderboard", () => {
+  afterEach(cleanup);
+
   it("makes the formulas explicit and switches between games, wins, efficiency, and achievements", async () => {
     renderLeaderboard();
 
@@ -68,6 +70,40 @@ describe("POD leaderboard", () => {
     expect(within(rookie).getByText("—")).toBeInTheDocument();
     expect(within(rookie).getByText("Unranked")).toBeInTheDocument();
     expect(within(rookie).getByText("100%")).toBeInTheDocument();
+  });
+
+  it("shows the full active roster on every tab, including players with no games", async () => {
+    const roster = [
+      ...achievementLeaders,
+      { player_id: "6", display_name: "Sofi", earned: 0, available: 10, completion: 0 },
+      { player_id: "7", display_name: "Vale", earned: 0, available: 10, completion: 0 },
+    ];
+    const gameLeaders = getPodGameLeaders([
+      ...leaders,
+      leader("6", "Sofi", 3, 0),
+      leader("8", "Former member", 20, 20),
+    ], roster);
+    renderLeaderboard(gameLeaders, roster);
+
+    const newPlayer = screen.getByRole("link", { name: "Vale" }).closest("li")!;
+    expect(within(newPlayer).getByText("Unranked")).toBeInTheDocument();
+    expect(within(newPlayer).getByText("0 wins · 0 games")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    for (const name of ["Most effective", "Most played", "Most wins", "Achievements"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(rankedNames()).toHaveLength(7);
+      expect(rankedNames().slice(-2)).toEqual(["Sofi", "Vale"]);
+      expect(screen.queryByRole("link", { name: "Former member" })).not.toBeInTheDocument();
+    }
+
+    expect(getPodPlayerRanks(gameLeaders, roster, "7")).toMatchObject({
+      played: 7,
+      wins: 7,
+      effective: null,
+      achievements: 7,
+      totals: { played: 7, wins: 7, effective: 6, achievements: 7 },
+    });
   });
 
   it("links every player name to that player's POD-filtered profile", () => {

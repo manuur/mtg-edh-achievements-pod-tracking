@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Field, inputClass } from "@/components/ui";
+import { ActionError, Button, Field, inputClass } from "@/components/ui";
+import { useActionError } from "@/lib/action-error";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
 import { MTG_COLORS, MTG_COLOR_NAMES, type MtgColor } from "@/lib/deck-metadata";
 import { useLoadingRouter } from "@/lib/loading-router";
@@ -27,7 +28,7 @@ type ColorIdentityKind = "UNKNOWN" | "COLORLESS" | "COLORS";
 export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId: string; existing?: DeckResult; onCreated?: (deck: DeckResult) => void }) {
   const router = useLoadingRouter();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const { clearError, showError, errorFor } = useActionError();
   const [colorIdentityKind, setColorIdentityKind] = useState<ColorIdentityKind>(
     existing?.colorIdentity === null || existing?.colorIdentity === undefined
       ? "UNKNOWN"
@@ -36,13 +37,13 @@ export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId
 
   async function submit(formData: FormData) {
     setPending(true);
-    setError(undefined);
+    clearError();
     try {
       const powerLevel = String(formData.get("powerLevel") ?? "").trim();
       const commanderCmc = String(formData.get("commanderCmc") ?? "").trim();
       const selectedColors = formData.getAll("colorIdentity").map(String) as MtgColor[];
       if (colorIdentityKind === "COLORS" && selectedColors.length === 0) {
-        setError("Choose at least one color, or select Colorless.");
+        showError("save", "Choose at least one color, or select Colorless.");
         return;
       }
       const fields = {
@@ -62,7 +63,7 @@ export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId
       router.refresh();
       onCreated?.(deck);
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Could not save the deck.");
+      showError("save", cause instanceof ApiClientError ? cause.message : "Could not save the deck.");
     } finally {
       setPending(false);
     }
@@ -72,7 +73,7 @@ export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId
     if (!existing?.version) return;
     if (archived && !window.confirm("Archive this deck? It remains on historical games.")) return;
     setPending(true);
-    setError(undefined);
+    clearError();
     try {
       await apiRequest(`/api/v1/decks/${existing.id}`, {
         method: archived ? "DELETE" : "PATCH",
@@ -80,7 +81,7 @@ export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId
       });
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Could not update the deck.");
+      showError("archive", cause instanceof ApiClientError ? cause.message : "Could not update the deck.");
     } finally {
       setPending(false);
     }
@@ -126,10 +127,15 @@ export function DeckForm({ ownerPlayerId, existing, onCreated }: { ownerPlayerId
       </div>
     </fieldset>
     <Field label="Moxfield link · optional"><input name="moxfieldUrl" type="url" defaultValue={existing?.moxfieldUrl ?? ""} className={inputClass} placeholder="https://moxfield.com/decks/..." /></Field>
-    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-    <div className="flex flex-wrap gap-2">
-      <Button disabled={pending} type="submit">{pending ? "Saving…" : existing ? "Save deck" : "Add deck"}</Button>
-      {existing && <Button type="button" variant={existing.archivedAt ? "secondary" : "danger"} disabled={pending} onClick={() => setArchived(!existing.archivedAt)}>{existing.archivedAt ? "Restore deck" : "Archive deck"}</Button>}
+    <div className="flex flex-wrap items-start gap-2">
+      <div className="grid min-w-0 justify-items-start gap-2">
+        <Button disabled={pending} type="submit">{pending ? "Saving…" : existing ? "Save deck" : "Add deck"}</Button>
+        <ActionError message={errorFor("save")} />
+      </div>
+      {existing && <div className="grid min-w-0 justify-items-start gap-2">
+        <Button type="button" variant={existing.archivedAt ? "secondary" : "danger"} disabled={pending} onClick={() => setArchived(!existing.archivedAt)}>{existing.archivedAt ? "Restore deck" : "Archive deck"}</Button>
+        <ActionError message={errorFor("archive")} />
+      </div>}
     </div>
   </form>;
 }

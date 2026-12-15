@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type FormEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { LoaderCircle } from "lucide-react";
 import {
   beginNavigationLoading,
@@ -9,8 +9,10 @@ import {
   subscribeGlobalLoading,
 } from "@/lib/loading";
 
-function LoadingOverlay({ message }: { message: string }) {
+function LoadingOverlay({ message, focusRef }: { message: string; focusRef?: Ref<HTMLDivElement> }) {
   return <div
+    ref={focusRef}
+    tabIndex={focusRef ? -1 : undefined}
     role="status"
     aria-live="assertive"
     aria-busy="true"
@@ -37,7 +39,7 @@ export function GlobalLoadingProvider({ children }: { children: ReactNode }) {
     if (!loading.active) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    overlayRef.current?.focus();
+    overlayRef.current?.focus({ preventScroll: true });
     return () => { document.body.style.overflow = previousOverflow; };
   }, [loading.active]);
 
@@ -64,7 +66,7 @@ export function GlobalLoadingProvider({ children }: { children: ReactNode }) {
 
   return <>
     <div onClickCapture={trackLink} onSubmitCapture={trackNativeForm} inert={loading.active ? true : undefined} aria-hidden={loading.active || undefined}>{children}</div>
-    {loading.active && <div ref={overlayRef} tabIndex={-1}><LoadingOverlay message={loading.message} /></div>}
+    {loading.active && <LoadingOverlay message={loading.message} focusRef={overlayRef} />}
   </>;
 }
 

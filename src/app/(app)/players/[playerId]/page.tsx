@@ -26,7 +26,9 @@ export default async function PlayerPage({ params, searchParams }: {
     query.podId ? podLeaderboardMetrics(context, query.podId, range.values) : Promise.resolve(null),
   ]);
   const rankedDecks = [...metrics.deckPerformance].filter((deck) => deck.games >= 3).sort((a, b) => b.win_rate - a.win_rate || b.games - a.games);
-  const ranks = leaderboard ? getPodPlayerRanks(leaderboard.leaders, leaderboard.achievementLeaders, playerId) : null;
+  const ranks = leaderboard?.achievementLeaders.some((entry) => entry.player_id === playerId)
+    ? getPodPlayerRanks(leaderboard.leaders, leaderboard.achievementLeaders, playerId)
+    : null;
 
   return <div className="grid gap-6">
     <PageHeader

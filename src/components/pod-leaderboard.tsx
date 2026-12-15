@@ -31,11 +31,11 @@ export function PodLeaderboard({ leaders, achievementLeaders, podId }: {
   const [ranking, setRanking] = useState<Ranking>("effective");
   const activeTab = tabs.find((tab) => tab.id === ranking)!;
   const sorted = useMemo(
-    () => ranking === "achievements" ? [] : sortPodLeaders(leaders, ranking).slice(0, 5),
+    () => ranking === "achievements" ? [] : sortPodLeaders(leaders, ranking),
     [leaders, ranking],
   );
   const sortedAchievements = useMemo(
-    () => sortPodAchievementLeaders(achievementLeaders).slice(0, 5),
+    () => sortPodAchievementLeaders(achievementLeaders),
     [achievementLeaders],
   );
 
@@ -76,8 +76,7 @@ export function PodLeaderboard({ leaders, achievementLeaders, podId }: {
           <div className="shrink-0 text-right"><p className="font-display text-lg text-amber-200">{primary}</p>{!eligible && <p className="text-[9px] font-bold tracking-wide text-stone-600 uppercase">Unranked</p>}</div>
         </li>;
       })}
-      {ranking === "achievements" && !sortedAchievements.length && <li className="py-8 text-center text-sm text-stone-500">Add POD members to start the board.</li>}
-      {ranking !== "achievements" && !sorted.length && <li className="py-8 text-center text-sm text-stone-500">Play a game to start the board.</li>}
+      {!leaders.length && <li className="py-8 text-center text-sm text-stone-500">Add POD members to start the board.</li>}
     </ol>
   </section>;
 }

@@ -137,6 +137,7 @@ describe("achievement catalog manager", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save Archenemy mappings" }));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an achievement for every required Archenemy role.");
+    expect(screen.getByRole("button", { name: "Save Archenemy mappings" }).nextElementSibling).toBe(screen.getByRole("alert"));
     await userEvent.selectOptions(screen.getByLabelText("Hero · required"), achievements[1].id);
     await userEvent.click(screen.getByRole("button", { name: "Save Archenemy mappings" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("The game mode changed before it could be saved."));

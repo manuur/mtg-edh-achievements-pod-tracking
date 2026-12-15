@@ -12,8 +12,34 @@ vi.mock("@/lib/client-api", () => ({
 }));
 
 describe("deck form", () => {
-  beforeEach(() => apiRequest.mockReset());
+  beforeEach(() => { apiRequest.mockReset(); });
   afterEach(cleanup);
+
+  it("places errors under the action that failed and clears them on the next attempt", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      apiRequest.mockRejectedValue(new Error("Request failed"));
+      render(<DeckForm ownerPlayerId="player" existing={{
+        id: "deck", ownerPlayerId: "player", name: "Karn", bracket: 3, powerLevel: null,
+        commanderCmc: 5, colorIdentity: [], version: 1,
+      }} />);
+
+      const save = screen.getByRole("button", { name: "Save deck" });
+      const archive = screen.getByRole("button", { name: "Archive deck" });
+      await userEvent.click(archive);
+      const archiveError = await screen.findByRole("alert");
+      expect(archiveError).toHaveTextContent("Could not update the deck.");
+      expect(archive.nextElementSibling).toBe(archiveError);
+
+      await userEvent.click(save);
+      const saveError = await screen.findByRole("alert");
+      expect(saveError).toHaveTextContent("Could not save the deck.");
+      expect(save.nextElementSibling).toBe(saveError);
+      expect(archive.nextElementSibling).toBeNull();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 
   it("submits a blank power level as null", async () => {
     apiRequest.mockResolvedValue({

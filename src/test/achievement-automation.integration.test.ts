@@ -2,16 +2,32 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { drizzle } from "drizzle-orm/pglite";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "@/db/schema";
 import type { AchievementGameFactCondition, AchievementGameFactRule } from "@/lib/achievement-rules";
+import type { UserContext } from "@/lib/auth/server";
+import { addMemberSchema } from "@/lib/validation";
+import { podLeaderboardMetrics, podMetrics } from "@/server/metrics";
+import { addMember, listMembers, updateMember } from "@/server/pods";
 
 let db: PGlite;
+vi.mock("@/db/client", () => ({ getDb: () => drizzle(db, { schema }) }));
 const actor = "10000000-0000-4000-8000-000000000001";
 const player = "10000000-0000-4000-8000-000000000002";
 const pod = "20000000-0000-4000-8000-000000000001";
 const deck = "30000000-0000-4000-8000-000000000001";
 const otherDeck = "30000000-0000-4000-8000-000000000002";
 const participants = [{ playerId: actor, deckId: deck }, { playerId: player, deckId: otherDeck }];
+
+function userContext(id: string, subject: string): UserContext {
+  return {
+    user: { id: subject, email: `${subject}@example.test`, name: subject },
+    player: { id, displayName: subject, themePreference: "SYSTEM", version: 1 },
+    isSuperuser: id === actor,
+    accessToken: null,
+  };
+}
 
 beforeAll(async () => {
   db = new PGlite();
@@ -287,5 +303,66 @@ describe.sequential("configurable automation database transactions", () => {
     await db.exec(`RESET ROLE; UPDATE app.pod_memberships SET status='ARCHIVED',archived_at=now() WHERE pod_id='${pod}' AND player_id='${player}'; SET LOCAL ROLE authenticated`);
     expect((await db.query("SELECT * FROM app.game_fact_rule_snapshots")).rows).toEqual([]);
     expect((await db.query("SELECT * FROM api.games")).rows).toEqual([]);
+  });
+});
+
+describe.sequential("POD member and invitee management", () => {
+  const admin = userContext(actor, "admin-sub");
+  const guest = userContext(player, "player-sub");
+
+  it("adds an unclaimed invited player and lets the Admin make them a regular Guest", async () => {
+    const { playerId } = await addMember(admin, pod, addMemberSchema.parse({ displayName: "Occasional player", membershipType: "INVITED" }));
+    const added = (await listMembers(guest, pod)).find((member) => member.playerId === playerId)!;
+    expect(added).toMatchObject({ claimed: false, membershipType: "INVITED", role: "GUEST" });
+
+    await expect(updateMember(admin, pod, playerId, { version: added.version, membershipType: "REGULAR" }))
+      .resolves.toMatchObject({ membershipType: "REGULAR", role: "GUEST" });
+    await expect(updateMember(admin, pod, playerId, { version: added.version, membershipType: "INVITED" }))
+      .rejects.toMatchObject({ status: 409 });
+  });
+
+  it("preserves invited players' results while ranking regular members", async () => {
+    await updateMember(admin, pod, player, { version: 1, membershipType: "INVITED" });
+    await game("2026-09-11T20:00:00Z", player);
+    expect((await podMetrics(admin, pod)).leaders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ player_id: player, wins: 1 }),
+    ]));
+    expect((await podLeaderboardMetrics(admin, pod)).leaders).toEqual([
+      expect.objectContaining({ player_id: actor, games: 1, wins: 0 }),
+    ]);
+
+    await updateMember(admin, pod, player, { version: 2, membershipType: "REGULAR" });
+    expect((await podLeaderboardMetrics(admin, pod)).leaders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ player_id: player, wins: 1 }),
+    ]));
+  });
+
+  it("allows the authenticated Admin to add an invitee through the membership RPC", async () => {
+    await db.exec("SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','admin-sub',true)");
+    const { rows: [invited] } = await db.query<{ id: string }>(
+      "SELECT api.add_pod_member($1,$2,'Invited player',NULL,'GUEST','INVITED') AS id",
+      [pod, actor],
+    );
+    const membership = await db.query("SELECT role, membership_type FROM api.pod_memberships WHERE player_id=$1", [invited.id]);
+    expect(membership.rows).toEqual([{ role: "GUEST", membership_type: "INVITED" }]);
+  });
+
+  it("blocks Guests, Editors and conversion of the final Admin", async () => {
+    await expect(updateMember(guest, pod, player, { version: 1, membershipType: "INVITED" }))
+      .rejects.toMatchObject({ status: 403 });
+    await updateMember(admin, pod, player, { version: 1, role: "EDITOR" });
+    await expect(updateMember(guest, pod, player, { version: 2, membershipType: "INVITED" }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(updateMember(admin, pod, actor, { version: 1, membershipType: "INVITED" }))
+      .rejects.toMatchObject({ status: 409 });
+
+    await db.exec("SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','player-sub',true)");
+    const denied = await db.query(
+      "UPDATE app.pod_memberships SET membership_type='INVITED', role='GUEST' WHERE pod_id=$1 AND player_id=$2 RETURNING player_id",
+      [pod, player],
+    );
+    expect(denied.rows).toEqual([]);
+    await expect(db.query("SELECT api.add_pod_member($1,$2,'Unauthorized invitee',NULL,'GUEST','INVITED')", [pod, player]))
+      .rejects.toThrow("administrator role is required");
   });
 });

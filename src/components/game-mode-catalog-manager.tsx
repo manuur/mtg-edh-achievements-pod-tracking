@@ -2,7 +2,8 @@
 
 import { Archive, LockKeyhole, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { ActionError, Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { useActionError } from "@/lib/action-error";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
 import {
   GAME_WINNING_CRITERIA,
@@ -24,12 +25,12 @@ export function GameModeCatalogManager({ gameModes, achievements }: { gameModes:
   const editorRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<GameModeCatalogItem>();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const { clearError, showError, errorFor } = useActionError();
   const [formRevision, setFormRevision] = useState(0);
 
   function beginEditing(mode: GameModeCatalogItem) {
     setEditing(mode);
-    setError(undefined);
+    clearError();
     window.requestAnimationFrame(() => {
       const editor = editorRef.current;
       if (!editor) return;
@@ -40,18 +41,18 @@ export function GameModeCatalogManager({ gameModes, achievements }: { gameModes:
   }
 
   async function create(formData: FormData) {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest("/api/v1/admin/game-modes", { method: "POST", body: JSON.stringify(readFields(formData)) });
       setFormRevision((revision) => revision + 1);
       router.refresh();
-    } catch (cause) { setError(message(cause, "Could not create the game mode.")); }
+    } catch (cause) { showError("editor", message(cause, "Could not create the game mode.")); }
     finally { setPending(false); }
   }
 
   async function save(formData: FormData) {
     if (!editing) return;
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest(`/api/v1/admin/game-modes/${editing.code}`, {
         method: "PATCH",
@@ -59,12 +60,12 @@ export function GameModeCatalogManager({ gameModes, achievements }: { gameModes:
       });
       setEditing(undefined);
       router.refresh();
-    } catch (cause) { setError(message(cause, "Could not save the game mode.")); }
+    } catch (cause) { showError("editor", message(cause, "Could not save the game mode.")); }
     finally { setPending(false); }
   }
 
   async function setArchived(mode: GameModeCatalogItem, archived: boolean) {
-    setPending(true); setError(undefined);
+    setPending(true); clearError();
     try {
       await apiRequest(`/api/v1/admin/game-modes/${mode.code}`, {
         method: archived ? "DELETE" : "PATCH",
@@ -81,26 +82,26 @@ export function GameModeCatalogManager({ gameModes, achievements }: { gameModes:
       });
       if (editing?.code === mode.code) setEditing(undefined);
       router.refresh();
-    } catch (cause) { setError(message(cause, `Could not ${archived ? "archive" : "restore"} the game mode.`)); }
+    } catch (cause) { showError(mode.code, message(cause, `Could not ${archived ? "archive" : "restore"} the game mode.`)); }
     finally { setPending(false); }
   }
 
   return <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
     <section aria-labelledby="game-mode-catalog-heading" className="grid min-w-0 content-start gap-4">
       <div className="px-1"><p className="text-xs font-bold tracking-[.16em] text-amber-300 uppercase">Global catalog</p><h2 id="game-mode-catalog-heading" className="font-display mt-1 text-2xl">{gameModes.length} game modes</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-stone-500">Archived modes remain visible on historical games but cannot be selected for a new game. Every mode always allows a draw.</p></div>
-      {error && <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/8 p-3 text-sm text-red-300">{error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">{gameModes.map((mode) => <Card key={mode.code} className="flex min-w-0 flex-col p-5">
         <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-display break-words text-xl">{mode.name}</h3>{mode.systemKey && <Badge tone="violet">System</Badge>}{mode.archivedAt && <Badge>Archived</Badge>}</div><code className="mt-1 block text-[11px] text-stone-600">{mode.code}</code></div><div className="flex shrink-0 gap-1"><button type="button" disabled={pending} onClick={() => beginEditing(mode)} aria-label={`Edit ${mode.name}`} className="grid size-9 place-items-center rounded-lg text-stone-500 hover:bg-white/7 hover:text-white"><Pencil className="size-4" /></button><button type="button" disabled={pending} onClick={() => void setArchived(mode, !mode.archivedAt)} aria-label={`${mode.archivedAt ? "Restore" : "Archive"} ${mode.name}`} className="grid size-9 place-items-center rounded-lg text-stone-500 hover:bg-white/7 hover:text-white">{mode.archivedAt ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}</button></div></div>
+        <ActionError message={errorFor(mode.code)} className="mt-2" />
         <p className="mt-4 flex-1 text-sm leading-6 text-stone-400">{mode.description || "No description"}</p>
         <div className="mt-4 flex flex-wrap gap-2"><Badge tone="amber">{playerRule(mode)}</Badge><Badge tone="green">{GAME_WINNING_CRITERIA_LABELS[mode.winningCriteria]}</Badge><Badge>Draw allowed</Badge>{!mode.automationReady && <Badge tone="red">Achievement setup required</Badge>}</div>
         {mode.winAchievementRules.length > 0 && <p className="mt-3 text-xs leading-5 text-stone-500">{mode.winAchievementRules.map((rule) => `${rule.winnerRole ? GAME_ROLE_LABELS[rule.winnerRole] : "Win"}: ${achievements.find((achievement) => achievement.id === rule.achievementId)?.name ?? "Unknown achievement"}`).join(" · ")}</p>}
       </Card>)}</div>
     </section>
-    <div ref={editorRef} className="scroll-mt-24"><Card className="p-5"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2">{editing ? <Pencil className="size-4 text-violet-200" /> : <Plus className="size-4 text-amber-200" />}<h2 className="font-display text-xl">{editing ? "Edit game mode" : "Add game mode"}</h2></div>{editing && <button type="button" onClick={() => setEditing(undefined)} aria-label="Cancel editing" className="text-stone-500 hover:text-white"><X className="size-4" /></button>}</div><GameModeForm key={`${editing?.code ?? "new"}:${formRevision}`} mode={editing} achievements={achievements} pending={pending} action={editing ? save : create} /></Card></div>
+    <div ref={editorRef} className="scroll-mt-24"><Card className="p-5"><div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2">{editing ? <Pencil className="size-4 text-violet-200" /> : <Plus className="size-4 text-amber-200" />}<h2 className="font-display text-xl">{editing ? "Edit game mode" : "Add game mode"}</h2></div>{editing && <button type="button" onClick={() => { setEditing(undefined); clearError(); }} aria-label="Cancel editing" className="text-stone-500 hover:text-white"><X className="size-4" /></button>}</div><GameModeForm key={`${editing?.code ?? "new"}:${formRevision}`} mode={editing} achievements={achievements} pending={pending} error={errorFor("editor")} action={editing ? save : create} /></Card></div>
   </div>;
 }
 
-function GameModeForm({ mode, achievements, pending, action }: { mode?: GameModeCatalogItem; achievements: AchievementOption[]; pending: boolean; action: (data: FormData) => void | Promise<void> }) {
+function GameModeForm({ mode, achievements, pending, error, action }: { mode?: GameModeCatalogItem; achievements: AchievementOption[]; pending: boolean; error?: string; action: (data: FormData) => void | Promise<void> }) {
   const system = Boolean(mode?.systemKey);
   const requiredRoles = requiredAchievementRoles(mode?.systemKey ?? null);
   const rulesByRole = new Map(mode?.winAchievementRules.map((rule) => [rule.winnerRole ?? "GENERAL", rule.achievementId]));
@@ -113,6 +114,7 @@ function GameModeForm({ mode, achievements, pending, action }: { mode?: GameMode
     {requiredRoles.length ? <fieldset className="grid gap-3 rounded-xl border border-white/8 p-4"><legend className="px-1 text-sm font-semibold text-stone-200">Automatic role achievements</legend>{requiredRoles.map((role) => <AchievementSelect key={role} role={role} label={`${GAME_ROLE_LABELS[role]} win`} defaultValue={rulesByRole.get(role)} achievements={achievements} required={!mode?.archivedAt} />)}<p className="text-xs leading-5 text-stone-500">Every winning player receives the achievement mapped to their saved role. All roles are required while this mode is active.</p></fieldset> : <AchievementSelect role={null} label="Automatic win achievement · optional" defaultValue={rulesByRole.get("GENERAL")} achievements={achievements} />}
     <p className="text-xs leading-5 text-stone-500">Draw is automatically available and cannot be disabled.</p>
     <Button disabled={pending}>{mode ? "Save game mode" : "Add game mode"}</Button>
+    <ActionError message={error} />
   </form>;
 }
 

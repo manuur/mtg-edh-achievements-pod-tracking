@@ -6,13 +6,15 @@ import { CSS } from "@dnd-kit/utilities";
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Crown, GripVertical, Plus, Shield, Swords, Users } from "lucide-react";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
-import { Button, Card, Field, inputClass } from "@/components/ui";
+import { ActionError, Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { useActionError } from "@/lib/action-error";
 import { DeckForm } from "@/components/forms/deck-form";
 import { GAME_ROLE_LABELS, GAME_WINNING_CRITERIA_LABELS, modeUsesSeats, playerRule, requiredPlayerCount, type GameMode, type GameModeCatalogItem, type GameParticipantRole, type MonarchyBanditRule } from "@/lib/game-modes";
 import { useLoadingRouter } from "@/lib/loading-router";
+import type { PodMembershipType } from "@/lib/pod-membership";
 import { zonedLocalDateTimeToIso } from "@/lib/timezone";
 
-type Member = { playerId: string; displayName: string; status: string };
+type Member = { playerId: string; displayName: string; status: string; membershipType: PodMembershipType };
 type DeckRow = { deck: { id: string; ownerPlayerId: string; name: string; bracket: number; powerLevel: number | null }; ownerName: string };
 type InitialParticipant = { playerId: string; deckId: string; seatPosition: number | null; modeRole: GameParticipantRole | null; isWinner: boolean };
 type InitialGame = { id: string; version: number; gameMode: GameMode; monarchyBanditRule: MonarchyBanditRule | null; resultKind: "WIN" | "DRAW"; notes: string; participants: InitialParticipant[] };
@@ -37,7 +39,9 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
   );
   const activeMembers = members.filter((member) => member.status === "ACTIVE");
   const orderedInitialParticipants = [...(initialGame?.participants ?? [])].sort((left, right) => (left.seatPosition ?? 99) - (right.seatPosition ?? 99));
-  const defaultPlayers = orderedInitialParticipants.length ? orderedInitialParticipants.map((participant) => participant.playerId) : activeMembers.slice(0, 8).map((member) => member.playerId);
+  const defaultPlayers = initialGame
+    ? orderedInitialParticipants.map((participant) => participant.playerId)
+    : activeMembers.filter((member) => member.membershipType === "REGULAR").slice(0, 8).map((member) => member.playerId);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [mode, setMode] = useState<GameMode>(initialGame?.gameMode ?? gameModes.find((item) => item.code === "FREE_FOR_ALL")?.code ?? gameModes[0]?.code ?? "FREE_FOR_ALL");
   const [selected, setSelected] = useState<string[]>(defaultPlayers);
@@ -51,7 +55,7 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
   const [deckChoice, setDeckChoice] = useState<Record<string, string>>(() => Object.fromEntries(activeMembers.map((member) => [member.playerId, orderedInitialParticipants.find((participant) => participant.playerId === member.playerId)?.deckId ?? initialDecks.find((row) => row.deck.ownerPlayerId === member.playerId)?.deck.id ?? ""])));
   const [deckOwner, setDeckOwner] = useState(activeMembers[0]?.playerId ?? "");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
+  const { clearError, showError, errorFor } = useActionError();
   const decksByOwner = useMemo(() => deckRows.reduce<Record<string, DeckRow[]>>((groups, row) => { (groups[row.deck.ownerPlayerId] ??= []).push(row); return groups; }, {}), [deckRows]);
   const selectedMembers = selected.map((playerId) => activeMembers.find((member) => member.playerId === playerId)).filter(Boolean) as Member[];
   const currentMode = gameModes.find((item) => item.code === mode) ?? gameModes[0];
@@ -62,12 +66,15 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
   }
 
   function toggle(playerId: string) {
-    if (!selected.includes(playerId) && selected.length >= (currentMode?.maxPlayers ?? 8)) { setError(`${currentMode?.name ?? "This mode"} allows at most ${currentMode?.maxPlayers ?? 8} players.`); return; }
+    if (!selected.includes(playerId) && selected.length >= (currentMode?.maxPlayers ?? 8)) {
+      showError(`player:${playerId}`, `${currentMode?.name ?? "This mode"} allows at most ${currentMode?.maxPlayers ?? 8} players.`);
+      return;
+    }
     const next = selected.includes(playerId) ? selected.filter((id) => id !== playerId) : [...selected, playerId];
     setSelected(next);
     setWinnerIds((current) => current.filter((id) => next.includes(id)));
     if (!next.includes(archenemyId)) setArchenemyId(next[0] ?? "");
-    setError(undefined);
+    clearError();
   }
 
   function chooseMode(nextMode: GameMode) {
@@ -77,7 +84,7 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
     setMonarchyFaction("");
     setRoles((current) => Object.fromEntries(Object.keys(current).map((playerId) => [playerId, ""])));
     setArchenemyId(selected[0] ?? "");
-    setError(undefined);
+    clearError();
   }
 
   function movePlayer(playerId: string, direction: -1 | 1) {
@@ -115,8 +122,8 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
 
   function continueToResult() {
     const issue = participantConfigurationError();
-    if (issue) { setError(issue); return; }
-    setError(undefined);
+    if (issue) { showError("result", issue); return; }
+    clearError();
     setWinnerIds((current) => current.filter((playerId) => selected.includes(playerId)));
     setStep(3);
   }
@@ -160,32 +167,32 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
 
   async function submit(formData: FormData) {
     const issue = participantConfigurationError() ?? outcomeError();
-    if (issue) { setError(issue); return; }
+    if (issue) { showError("save", issue); return; }
     setPending(true);
-    setError(undefined);
+    clearError();
     const participants = selected.map((playerId, index) => ({
       playerId,
       deckId: deckChoice[playerId],
       seatPosition: modeUsesSeats(systemMode) ? index + 1 : null,
       modeRole: systemMode === "ARCHENEMY" ? playerId === archenemyId ? "ARCHENEMY" as const : "HERO" as const : systemMode === "MONARCHY" ? roles[playerId] || null : null,
     }));
-    const payload = {
-      playedAt: zonedLocalDateTimeToIso(String(formData.get("playedAt")), podTimezone),
-      gameMode: mode,
-      monarchyBanditRule: systemMode === "MONARCHY" ? monarchyBanditRule : null,
-      resultKind,
-      winnerPlayerIds: resultKind === "DRAW" ? [] : winnerIds,
-      notes: formData.get("notes"),
-      participants,
-      ...(initialGame ? { version: initialGame.version } : { idempotencyKey: crypto.randomUUID() }),
-    };
     try {
+      const payload = {
+        playedAt: zonedLocalDateTimeToIso(String(formData.get("playedAt")), podTimezone),
+        gameMode: mode,
+        monarchyBanditRule: systemMode === "MONARCHY" ? monarchyBanditRule : null,
+        resultKind,
+        winnerPlayerIds: resultKind === "DRAW" ? [] : winnerIds,
+        notes: formData.get("notes"),
+        participants,
+        ...(initialGame ? { version: initialGame.version } : { idempotencyKey: crypto.randomUUID() }),
+      };
       const path = initialGame ? `/api/v1/pods/${podId}/games/${initialGame.id}` : `/api/v1/pods/${podId}/games`;
       await apiRequest(path, { method: initialGame ? "PATCH" : "POST", body: JSON.stringify(payload) });
       router.push(initialGame ? `/pods/${podId}/games/${initialGame.id}` : `/pods/${podId}/games`);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Could not save the game.");
+      showError("save", cause instanceof ApiClientError ? cause.message : "Could not save the game.");
       setPending(false);
     }
   }
@@ -194,7 +201,7 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
     <StepIndicator current={step} />
     <div className={step === 2 ? "grid gap-6 lg:grid-cols-[1fr_340px]" : "grid gap-6"}>
       <form action={submit} className="grid gap-6">
-        {step === 1 && <ModeStep mode={mode} gameModes={gameModes} allowUnconfiguredModeCode={initialGame?.gameMode} chooseMode={chooseMode} onNext={() => { setError(undefined); setStep(2); }} />}
+        {step === 1 && <ModeStep mode={mode} gameModes={gameModes} allowUnconfiguredModeCode={initialGame?.gameMode} chooseMode={chooseMode} onNext={() => { clearError(); setStep(2); }} />}
 
         {step === 2 && <>
           <Card className="p-5 sm:p-6">
@@ -202,7 +209,7 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
             <div className="grid gap-3">{activeMembers.map((member) => {
               const checked = selected.includes(member.playerId);
               const memberDecks = decksByOwner[member.playerId] ?? [];
-              return <div key={member.playerId} className={`grid gap-3 rounded-xl border p-3 transition sm:grid-cols-[1fr_1.2fr] sm:items-center ${checked ? "border-amber-300/25 bg-amber-300/5" : "border-white/7 bg-black/10"}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={checked} onChange={() => toggle(member.playerId)} className="size-4 accent-amber-300" /><span className="text-sm font-semibold">{member.displayName}</span></label><select disabled={!checked} value={deckChoice[member.playerId]} onChange={(event) => setDeckChoice((current) => ({ ...current, [member.playerId]: event.target.value }))} className={inputClass}><option value="">Choose deck…</option>{memberDecks.map(({ deck }) => <option key={deck.id} value={deck.id}>{deck.name} · B{deck.bracket}</option>)}</select></div>;
+              return <div key={member.playerId} className={`grid gap-3 rounded-xl border p-3 transition sm:grid-cols-[1fr_1.2fr] sm:items-center ${checked ? "border-amber-300/25 bg-amber-300/5" : "border-white/7 bg-black/10"}`}><label className="flex cursor-pointer items-center gap-3"><input type="checkbox" checked={checked} onChange={() => toggle(member.playerId)} className="size-4 accent-amber-300" /><span className="text-sm font-semibold">{member.displayName}</span>{member.membershipType === "INVITED" && <>{" "}<Badge>Invited</Badge></>}</label><select disabled={!checked} value={deckChoice[member.playerId]} onChange={(event) => setDeckChoice((current) => ({ ...current, [member.playerId]: event.target.value }))} className={inputClass}><option value="">Choose deck…</option>{memberDecks.map(({ deck }) => <option key={deck.id} value={deck.id}>{deck.name} · B{deck.bracket}</option>)}</select><ActionError message={errorFor(`player:${member.playerId}`)} className="sm:col-span-2" /></div>;
             })}</div>
           </Card>
 
@@ -221,8 +228,13 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
             <p className="text-xs leading-5 text-stone-500">This choice becomes the default for the next Monarchy game in this POD.</p>
           </Card>}
 
-          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between"><Button type="button" variant="secondary" onClick={() => { setError(undefined); setStep(1); }}><ArrowLeft className="size-4" /> Mode</Button><Button type="button" onClick={continueToResult}>Record result <ArrowRight className="size-4" /></Button></div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <Button type="button" variant="secondary" onClick={() => { clearError(); setStep(1); }}><ArrowLeft className="size-4" /> Mode</Button>
+            <div className="grid gap-2 sm:justify-items-end">
+              <Button type="button" onClick={continueToResult}>Record result <ArrowRight className="size-4" /></Button>
+              <ActionError message={errorFor("result")} />
+            </div>
+          </div>
         </>}
 
         {step === 3 && <Card className="grid gap-5 p-5 sm:p-6">
@@ -230,8 +242,13 @@ export function GameForm({ podId, podTimezone, defaultMonarchyBanditRule, gameMo
           <div className="grid gap-3 sm:grid-cols-2"><button type="button" aria-pressed={resultKind === "WIN"} onClick={() => chooseResultKind("WIN")} className={`rounded-xl border p-4 text-left ${resultKind === "WIN" ? "border-emerald-300/30 bg-emerald-300/8" : "border-white/8"}`}><span className="flex items-center gap-2 font-semibold"><Swords className="size-4" /> Victory</span><span className="mt-1 block text-xs text-stone-500">Choose the valid winner or winning side.</span></button><button type="button" aria-pressed={resultKind === "DRAW"} onClick={() => chooseResultKind("DRAW")} className={`rounded-xl border p-4 text-left ${resultKind === "DRAW" ? "border-stone-300/30 bg-white/7" : "border-white/8"}`}><span className="font-semibold">Draw</span><span className="mt-1 block text-xs text-stone-500">Every mode can end without a winner.</span></button></div>
           {resultKind === "WIN" && currentMode && <ModeOutcome mode={currentMode} selected={selected} winnerIds={winnerIds} roles={roles} archenemyId={archenemyId} monarchyFaction={monarchyFaction} monarchyBanditRule={monarchyBanditRule} memberName={memberName} setWinnerIds={setWinnerIds} setMonarchyFaction={chooseMonarchyFaction} />}
           <div className="grid gap-4 sm:grid-cols-2"><Field label="Played at"><input required name="playedAt" type="datetime-local" defaultValue={initialPlayedAt} className={inputClass} /></Field><Field label="Notes · optional"><textarea name="notes" defaultValue={initialGame?.notes} maxLength={1000} rows={3} className={`${inputClass} h-auto py-3`} placeholder="That board wipe changed everything…" /></Field></div>
-          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between"><Button type="button" variant="secondary" onClick={() => { setError(undefined); setStep(2); }}><ArrowLeft className="size-4" /> Table</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : initialGame ? "Save game" : "Record game"}</Button></div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <Button type="button" variant="secondary" onClick={() => { clearError(); setStep(2); }}><ArrowLeft className="size-4" /> Table</Button>
+            <div className="grid gap-2 sm:justify-items-end">
+              <Button type="submit" disabled={pending}>{pending ? "Saving…" : initialGame ? "Save game" : "Record game"}</Button>
+              <ActionError message={errorFor("save")} />
+            </div>
+          </div>
         </Card>}
       </form>
 

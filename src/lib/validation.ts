@@ -2,6 +2,7 @@ import { z } from "zod";
 import { THEME_PREFERENCES } from "@/lib/theme-types";
 import { canonicalColorIdentity, MTG_COLORS } from "@/lib/deck-metadata";
 import { GAME_PARTICIPANT_ROLES, GAME_WINNING_CRITERIA, MONARCHY_BANDIT_RULES } from "@/lib/game-modes";
+import { POD_MEMBERSHIP_TYPES } from "@/lib/pod-membership";
 import {
   ACHIEVEMENT_RULE_RECIPIENTS,
   GAME_FACT_KEYS,
@@ -13,6 +14,7 @@ import {
 
 export const podRoleSchema = z.enum(["ADMIN", "EDITOR", "GUEST"]);
 export const membershipStatusSchema = z.enum(["ACTIVE", "ARCHIVED"]);
+const podMembershipTypeSchema = z.enum(POD_MEMBERSHIP_TYPES);
 export const gameResultKindSchema = z.enum(["WIN", "DRAW"]);
 export const gameModeSchema = z.string().trim().min(1).max(64).regex(/^[A-Z0-9]+(?:_[A-Z0-9]+)*$/);
 export const gameParticipantRoleSchema = z.enum(GAME_PARTICIPANT_ROLES);
@@ -64,13 +66,21 @@ export const addMemberSchema = z.object({
   displayName: z.string().trim().min(1).max(80),
   email: z.union([z.literal(""), z.email()]).optional().transform((value) => value?.toLowerCase() || null),
   role: podRoleSchema.default("GUEST"),
+  membershipType: podMembershipTypeSchema.default("REGULAR"),
+}).refine((input) => input.membershipType !== "INVITED" || input.role === "GUEST", {
+  path: ["role"], message: "Invited players have Guest access.",
 });
 
 export const updateMemberSchema = z.object({
   role: podRoleSchema.optional(),
+  membershipType: podMembershipTypeSchema.optional(),
   status: membershipStatusSchema.optional(),
   claimEmail: z.email().transform((email) => email.trim().toLowerCase()).optional(),
   version: z.number().int().positive(),
+}).refine((input) => input.membershipType !== "INVITED" || !input.role || input.role === "GUEST", {
+  path: ["role"], message: "Invited players have Guest access.",
+}).refine((input) => !(input.claimEmail && input.membershipType), {
+  path: ["claimEmail"], message: "Set the claim email separately from the player type.",
 });
 
 export const createDeckSchema = z.object({

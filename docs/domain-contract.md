@@ -4,6 +4,8 @@
 
 Roles apply per POD. Guests read shared data and manage their own decks. Editors additionally manage games, other POD members' decks, and achievement grants. Administrators additionally manage the POD, memberships, roles, and game archival. The last Administrator cannot leave or be demoted.
 
+POD Administrators can classify players as regular members or occasional invitees. Invitees have Guest access if claimed and can be selected for games. Regular members appear on the POD leaderboard and are preselected when recording a new game. Changing the player type preserves their games and achievements in that POD.
+
 Superadmin is an independent singleton application privilege assigned only through the operator bootstrap script. It can manage the global achievement and game-mode catalogs and permanently purge non-Superadmin player identities. A purge does not provide blanket POD visibility, but the Superadmin explicitly takes over a POD when the deleted player was its final Administrator.
 
 ## Identity

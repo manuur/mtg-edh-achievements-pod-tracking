@@ -3,7 +3,8 @@ import { getDb } from "@/db/client";
 import type { UserContext } from "@/lib/auth/server";
 import { requirePodRole } from "@/lib/authorization";
 import { AppError } from "@/lib/errors";
-import type { PodAchievementLeaderboardEntry, PodLeaderboardEntry } from "@/lib/pod-rankings";
+import type { PodMembershipType } from "@/lib/pod-membership";
+import { getPodGameLeaders, type PodAchievementLeaderboardEntry, type PodLeaderboardEntry } from "@/lib/pod-rankings";
 
 export interface MetricRange { from?: string; to?: string }
 
@@ -93,8 +94,8 @@ export async function podMetrics(context: UserContext, podId: string, range: Met
       group by a.player_id, pa.display_name, b.player_id, pb.display_name
       order by games desc, pa.display_name, pb.display_name
     `),
-    db.execute<{ player_id: string; display_name: string; earned: number; available: number; completion: number }>(sql`
-      select p.id as player_id, p.display_name,
+    db.execute<PodAchievementLeaderboardEntry & { membership_type: PodMembershipType }>(sql`
+      select p.id as player_id, p.display_name, membership.membership_type,
         count(distinct grant_row.achievement_id) filter (where grant_row.revoked_at is null and achievement.id is not null and g.id is not null)::int as earned,
         (select count(*)::int from app.achievements a where a.archived_at is null) as available,
         coalesce(count(distinct grant_row.achievement_id) filter (where grant_row.revoked_at is null and achievement.id is not null and g.id is not null)::numeric
@@ -104,8 +105,8 @@ export async function podMetrics(context: UserContext, podId: string, range: Met
       left join app.pod_player_achievements grant_row on grant_row.pod_id = membership.pod_id and grant_row.player_id = membership.player_id
       left join app.achievements achievement on achievement.id = grant_row.achievement_id and achievement.archived_at is null
       left join app.games g on g.id = grant_row.game_id and g.archived_at is null ${condition}
-      where membership.pod_id = ${podId}::uuid and membership.status = 'ACTIVE' and membership.archived_at is null
-      group by p.id, p.display_name order by earned desc, p.display_name
+      where membership.pod_id = ${podId}::uuid and membership.status = 'ACTIVE' and membership.archived_at is null and p.archived_at is null
+      group by p.id, p.display_name, membership.membership_type order by earned desc, p.display_name
     `),
   ]);
   return {
@@ -149,13 +150,17 @@ export async function podLeaderboardMetrics(context: UserContext, podId: string,
       left join app.pod_player_achievements grant_row on grant_row.pod_id = membership.pod_id and grant_row.player_id = membership.player_id
       left join app.achievements achievement on achievement.id = grant_row.achievement_id and achievement.archived_at is null
       left join app.games g on g.id = grant_row.game_id and g.archived_at is null ${condition}
-      where membership.pod_id = ${podId}::uuid and membership.status = 'ACTIVE' and membership.archived_at is null
+      where membership.pod_id = ${podId}::uuid and membership.status = 'ACTIVE' and membership.archived_at is null and p.archived_at is null
+        and membership.membership_type = 'REGULAR'
       group by p.id, p.display_name
     `),
   ]);
 
   return {
-    leaders: leaders.rows.map((leader) => ({ ...leader, participation_share: 0 })),
+    leaders: getPodGameLeaders(
+      leaders.rows.map((leader) => ({ ...leader, participation_share: 0 })),
+      achievementLeaders.rows,
+    ),
     achievementLeaders: achievementLeaders.rows,
   };
 }

@@ -11,6 +11,7 @@ const members = Array.from({ length: 6 }, (_, index) => ({
   playerId: `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
   displayName: `Player ${index + 1}`,
   status: "ACTIVE",
+  membershipType: "REGULAR" as const,
 }));
 
 const decks = members.map((member, index) => ({
@@ -49,6 +50,20 @@ describe("new game participant defaults", () => {
     await userEvent.click(screen.getByRole("button", { name: /Configure table/ }));
     await userEvent.click(screen.getByRole("button", { name: /Record result/ }));
     expect(screen.getByRole("alert")).toHaveTextContent("Pentagon requires exactly 5 players.");
+  });
+
+  it("lets the recorder opt an invited player into a new game", async () => {
+    const roster = members.map((member, index) => index === 5 ? { ...member, membershipType: "INVITED" as const } : member);
+    render(<GameForm
+      podId="30000000-0000-4000-8000-000000000001" podTimezone="UTC" gameModes={DEFAULT_GAME_MODE_CATALOG}
+      members={roster} initialDecks={decks} initialPlayedAt="2026-08-26T20:00"
+    />);
+
+    await userEvent.click(screen.getByRole("button", { name: /Configure table/ }));
+    const invited = screen.getByRole("checkbox", { name: "Player 6 Invited" });
+    expect(invited).not.toBeChecked();
+    await userEvent.click(invited);
+    expect(invited).toBeChecked();
   });
 
   it("uses catalog-defined limits and exposes Draw for a custom mode", async () => {

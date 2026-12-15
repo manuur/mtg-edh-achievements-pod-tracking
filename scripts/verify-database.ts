@@ -14,6 +14,11 @@ const [state] = await sql`
     to_regprocedure('private.validate_game_input(text,app.game_result_kind,app.monarchy_bandit_rule,uuid[],jsonb)') is not null as game_mode_validation_ready,
     to_regprocedure('private.game_players_are_opponents(uuid,uuid,uuid)') is not null as opponent_rules_ready,
     to_regprocedure('api.add_pod_member(uuid,uuid,text,text,app.pod_role)') is not null as membership_api_ready,
+    to_regprocedure('api.add_pod_member(uuid,uuid,text,text,app.pod_role,text)') is not null
+      and exists (
+        select 1 from information_schema.columns
+        where table_schema = 'api' and table_name = 'pod_memberships' and column_name = 'membership_type'
+      ) as membership_type_ready,
     to_regprocedure('private.hard_delete_player(text,uuid,integer,text)') is not null as player_purge_ready,
     to_regprocedure('private.hard_delete_achievement(text,uuid,integer,text)') is not null as achievement_purge_ready,
     to_regprocedure('private.validate_achievement_game()') is not null as achievement_game_guard_ready,
@@ -117,6 +122,7 @@ if (
   || !state?.game_mode_validation_ready
   || !state?.opponent_rules_ready
   || !state?.membership_api_ready
+  || !state?.membership_type_ready
   || !state?.player_purge_ready
   || !state?.achievement_purge_ready
   || !state?.achievement_game_guard_ready

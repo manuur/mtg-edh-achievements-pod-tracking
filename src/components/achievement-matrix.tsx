@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { useLoadingRouter } from "@/lib/loading-router";
 import { Check, ChevronRight, LockKeyhole, X } from "lucide-react";
 import { ApiClientError, apiRequest } from "@/lib/client-api";
-import { Badge, Button, Card } from "@/components/ui";
+import { ActionError, Badge, Button, Card } from "@/components/ui";
+import { useActionError } from "@/lib/action-error";
 import { GAME_ROLE_LABELS, type GameParticipantRole } from "@/lib/game-modes";
 
 type Catalog = {
@@ -62,7 +63,7 @@ export function AchievementMatrix({
 }) {
   const router = useLoadingRouter();
   const [pending, setPending] = useState<string>();
-  const [error, setError] = useState<string>();
+  const { clearError, showError, errorFor } = useActionError();
   const [category, setCategory] = useState("All");
   const [player, setPlayer] = useState("All");
   const [earned, setEarned] = useState("All");
@@ -149,41 +150,41 @@ export function AchievementMatrix({
     });
   }
 
-  async function loadEligibleGames(playerId: string, cursor?: string, append = false) {
+  async function loadEligibleGames(playerId: string, action: string, cursor?: string) {
     setLoadingGames(true);
-    setError(undefined);
+    clearError();
     try {
       const query = new URLSearchParams({ playerId, limit: "25", ...(cursor ? { cursor } : {}) });
       const page = await apiRequest<{ items: EligibleGame[]; nextCursor: string | null }>(
         `/api/v1/pods/${podId}/achievement-games?${query}`,
       );
-      setEligibleGames((current) => append ? [...current, ...page.items] : page.items);
+      setEligibleGames((current) => cursor ? [...current, ...page.items] : page.items);
       setNextGameCursor(page.nextCursor);
-      if (!append) {
+      if (!cursor) {
         setSelectedGameId(page.items[0]?.id ?? "");
         setNote(playerDeckNote(page.items[0]));
       }
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Eligible games could not be loaded.");
+      showError(action, cause instanceof ApiClientError ? cause.message : "Eligible games could not be loaded.");
     } finally {
       setLoadingGames(false);
     }
   }
 
-  function openGrant(playerId: string, achievementId: string) {
+  function openGrant(playerId: string, achievementId: string, action: string) {
     setGrantTarget({ playerId, achievementId });
     setEligibleGames([]);
     setNextGameCursor(null);
     setSelectedGameId("");
     setNote("");
-    void loadEligibleGames(playerId);
+    void loadEligibleGames(playerId, action);
   }
 
   async function grantAchievement() {
     if (!grantTarget || !selectedGameId) return;
     const key = `${grantTarget.playerId}:${grantTarget.achievementId}`;
     setPending(key);
-    setError(undefined);
+    clearError();
     try {
       await apiRequest(`/api/v1/pods/${podId}/achievement-grants`, {
         method: "POST",
@@ -193,16 +194,16 @@ export function AchievementMatrix({
       setNote("");
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Achievement grant failed.");
+      showError("grant", cause instanceof ApiClientError ? cause.message : "Achievement grant failed.");
     } finally {
       setPending(undefined);
     }
   }
 
-  async function revokeAchievement(grant: Grant) {
+  async function revokeAchievement(grant: Grant, action: string) {
     const key = `${grant.playerId}:${grant.achievementId}`;
     setPending(key);
-    setError(undefined);
+    clearError();
     try {
       await apiRequest(`/api/v1/pods/${podId}/achievement-grants`, {
         method: "DELETE",
@@ -210,7 +211,7 @@ export function AchievementMatrix({
       });
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiClientError ? cause.message : "Achievement revocation failed.");
+      showError(action, cause instanceof ApiClientError ? cause.message : "Achievement revocation failed.");
     } finally {
       setPending(undefined);
     }
@@ -221,22 +222,24 @@ export function AchievementMatrix({
     const grant = activeGrants.get(key);
     const isEarned = Boolean(grant);
     const disabled = !canEdit || Boolean(item.archivedAt) || pending === key;
-    const handleClick = () => grant ? void revokeAchievement(grant) : openGrant(member.id, item.id);
+    const action = `${mobile ? "mobile" : "desktop"}:${key}`;
+    const handleClick = () => grant ? void revokeAchievement(grant, action) : openGrant(member.id, item.id, action);
+    const error = errorFor(action);
 
     if (mobile) {
-      return <button key={item.id} disabled={disabled} onClick={handleClick} className={`flex items-center gap-3 rounded-xl border p-3 text-left ${isEarned ? "border-emerald-300/20 bg-emerald-300/8" : "border-white/7"}`}>
+      return <div key={item.id} className="grid gap-2"><button disabled={disabled} onClick={handleClick} className={`flex items-center gap-3 rounded-xl border p-3 text-left ${isEarned ? "border-emerald-300/20 bg-emerald-300/8" : "border-white/7"}`}>
         <span className={`grid size-7 place-items-center rounded-full ${isEarned ? "bg-emerald-300/15 text-emerald-200" : "bg-white/5 text-stone-700"}`}>{isEarned && <Check className="size-3.5" />}</span>
         <span className="min-w-0"><span className="block text-sm font-semibold">{item.name}{item.archivedAt ? " · archived" : ""}</span><span className="mt-0.5 block text-xs leading-5 text-stone-500">{item.description || "No description provided."}</span>{grant && <span className="mt-1 block text-xs text-emerald-300/80">{earnedDescription(grant)}</span>}</span>
-      </button>;
+      </button><ActionError message={error} /></div>;
     }
 
-    return <button
+    return <div className="grid justify-items-center gap-2"><button
       title={grant ? earnedDescription(grant) : undefined}
       disabled={disabled}
       onClick={handleClick}
       aria-label={`${isEarned ? "Revoke" : "Grant"} ${item.name} for ${member.displayName}`}
       className={`grid size-9 place-items-center rounded-full border transition ${isEarned ? "border-emerald-300/25 bg-emerald-300/12 text-emerald-200" : "border-white/10 text-stone-700 hover:border-amber-300/25 hover:text-amber-200"}`}
-    >{isEarned ? <Check className="size-4" /> : canEdit && !item.archivedAt ? "·" : <LockKeyhole className="size-3" />}</button>;
+    >{isEarned ? <Check className="size-4" /> : canEdit && !item.archivedAt ? "·" : <LockKeyhole className="size-3" />}</button><ActionError message={error} className="max-w-48" /></div>;
   }
 
   return <div className="grid gap-5">
@@ -246,13 +249,21 @@ export function AchievementMatrix({
       <select aria-label="Filter earned status" value={earned} onChange={(event) => setEarned(event.target.value)} className="h-10 rounded-xl border border-white/10 bg-stone-950 px-3 text-sm"><option>All</option><option>Earned</option><option>Unearned</option></select>
       <select aria-label="Filter catalog status" value={catalogState} onChange={(event) => setCatalogState(event.target.value)} className="h-10 rounded-xl border border-white/10 bg-stone-950 px-3 text-sm"><option>Active</option><option>Archived</option><option>All</option></select>
     </div>
-    {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {grantTarget && <Card className="border-amber-300/15 p-5">
       <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold tracking-[.14em] text-amber-300 uppercase">Game evidence</p><h2 className="font-display mt-1 text-xl">Grant {targetAchievement?.name} to {targetPlayer?.displayName}</h2><p className="mt-1 text-sm text-stone-500">Choose the game where it was earned. That game supplies the achievement date.</p></div><button type="button" onClick={() => setGrantTarget(undefined)} aria-label="Cancel achievement grant" className="text-stone-500 hover:text-white"><X className="size-4" /></button></div>
       <div className="mt-4 grid gap-3">
         <select aria-label="Game where achievement was earned" value={selectedGameId} onChange={(event) => selectEligibleGame(event.target.value)} disabled={loadingGames} className="min-h-11 rounded-xl border border-white/10 bg-stone-950 px-3 text-sm"><option value="">{loadingGames ? "Loading games..." : eligibleGames.length ? "Select a game" : "No eligible games found"}</option>{eligibleGames.map((game) => <option key={game.id} value={game.id}>{gameDescription(game)}</option>)}</select>
         <input aria-label="Optional achievement note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} placeholder="Optional note" className="h-10 rounded-xl border border-white/10 bg-stone-950 px-3 text-sm" />
-        <div className="flex flex-wrap gap-2"><Button type="button" disabled={!selectedGameId || loadingGames || Boolean(pending)} onClick={() => void grantAchievement()}>{pending ? "Granting..." : "Grant achievement"}</Button>{nextGameCursor && <Button type="button" variant="secondary" disabled={loadingGames} onClick={() => void loadEligibleGames(grantTarget.playerId, nextGameCursor, true)}>{loadingGames ? "Loading..." : "Load older games"}</Button>}</div>
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="grid gap-2 justify-items-start">
+            <Button type="button" disabled={!selectedGameId || loadingGames || Boolean(pending)} onClick={() => void grantAchievement()}>{pending ? "Granting..." : "Grant achievement"}</Button>
+            <ActionError message={errorFor("grant")} />
+          </div>
+          {nextGameCursor && <div className="grid gap-2 justify-items-start">
+            <Button type="button" variant="secondary" disabled={loadingGames} onClick={() => void loadEligibleGames(grantTarget.playerId, "older-games", nextGameCursor)}>{loadingGames ? "Loading..." : "Load older games"}</Button>
+            <ActionError message={errorFor("older-games")} />
+          </div>}
+        </div>
       </div>
     </Card>}
     <Card className="hidden max-h-[calc(100vh-8rem)] overflow-auto overscroll-contain md:block"><table aria-label="POD achievements by member" className="w-full min-w-[720px] border-collapse text-left"><thead><tr className="border-b border-white/8"><th scope="col" className="sticky top-0 left-0 z-40 min-w-64 bg-stone-950/95 p-4 text-xs tracking-[.14em] text-stone-500 uppercase shadow-[0_1px_0_rgba(255,255,255,.08)] backdrop-blur">Achievement</th>{visibleMembers.map((member) => <th scope="col" key={member.id} className="sticky top-0 z-30 min-w-32 bg-stone-950/95 p-4 text-center text-xs font-semibold text-stone-300 shadow-[0_1px_0_rgba(255,255,255,.08)] backdrop-blur">{member.displayName}</th>)}</tr></thead><tbody>{visible.map((item) => <tr key={item.id} className="border-b border-white/6 last:border-0"><th scope="row" className="sticky left-0 z-10 max-w-80 bg-stone-950 p-4 text-left align-top"><span className="block text-sm font-semibold text-stone-200">{item.name}{item.archivedAt ? " · archived" : ""}</span><span className="mt-1 block text-xs leading-5 font-normal text-stone-500">{item.description || "No description provided."}</span></th>{visibleMembers.map((member) => <td key={member.id} className="p-4 align-top"><div className="flex justify-center">{achievementButton(member, item)}</div></td>)}</tr>)}</tbody></table></Card>
