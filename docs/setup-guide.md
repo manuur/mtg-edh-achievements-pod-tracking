@@ -12,7 +12,7 @@ Create two Neon resources from the same Vercel project. Do not connect the produ
 |---|---|---|---|
 | `feature/*` | Preview | Development Neon | Isolated Neon preview branch |
 | `develop` | Persistent Preview | Development Neon | Isolated long-lived preview branch |
-| `main` | Production | Production Neon | Production database only |
+| `master` | Production | Production Neon | Production database only |
 | Local machine | Vercel Development variables | Development Neon | Development resource's base branch |
 
 This gives you development and production separation on Vercel Hobby without paying for Vercel Custom Environments. Preview databases originate from the development resource, never from real production data.
@@ -72,17 +72,17 @@ git add .
 git diff --cached -- .env.local
 ```
 
-The second command must print nothing. Then push `main` and `develop`:
+The second command must print nothing. Then push `master` and `develop`:
 
 ```powershell
 git commit -m "Build initial EDH Pod Tracker"
-git branch -M main
-git push -u origin main
+git branch -M master
+git push -u origin master
 git switch -c develop
 git push -u origin develop
 ```
 
-If GitHub created its own README/license and rejects the first push, do not force-push. Run `git pull --rebase origin main`, resolve any real overlap, rerun `corepack pnpm check`, and push normally.
+If GitHub created its own README/license and rejects the first push, do not force-push. Run `git pull --rebase origin master`, resolve any real overlap, rerun `corepack pnpm check`, and push normally.
 
 ## 4. Create the Vercel project before Neon
 
@@ -97,7 +97,7 @@ If GitHub created its own README/license and rejects the first push, do not forc
 
 The first build succeeds without infrastructure. It is only a bootstrap deployment for creating the Vercel project and obtaining its URL.
 
-In **Project Settings > Environments > Production > Branch Tracking**, confirm `main` is Production. If `develop` was not deployed automatically, go to **Deployments > Create Deployment** and select it.
+In **Project Settings > Environments > Production > Branch Tracking**, confirm `master` is Production. If `develop` was not deployed automatically, go to **Deployments > Create Deployment** and select it.
 
 Record the Production URL and the stable `develop` branch URL shown by Vercel.
 
@@ -135,7 +135,7 @@ The CLI can also start this flow with `vercel integration add neon`, but the das
 7. Leave **Preview** and **Development** unchecked.
 8. Do not enable preview branches for this resource.
 
-The integration should add `DATABASE_URL` as a pooled runtime URL and can add `DATABASE_URL_UNPOOLED` as the direct operator URL. If the unpooled variable is missing, enable it in the resource's integration/environment-variable settings. Auth also injects `NEON_AUTH_BASE_URL`.
+The integration should add `DATABASE_URL` as a pooled runtime URL and can add `DATABASE_URL_UNPOOLED` as the direct operator URL. If the unpooled variable is missing, enable it in the resource's integration/environment-variable settings. Auth also injects `DATABASE_NEON_AUTH_BASE_URL`.
 
 ### Development and Preview Neon resource
 
@@ -172,7 +172,7 @@ Inspect Vercel **Settings > Environment Variables**. Confirm the integration has
 
 - `DATABASE_URL`
 - `DATABASE_URL_UNPOOLED`
-- `NEON_AUTH_BASE_URL`
+- `DATABASE_NEON_AUTH_BASE_URL`
 - `NEON_DATA_API_URL` when the service supplies it
 
 The Data API value ends in `/rest/v1`. If it is not injected, copy it from the linked Neon dashboard and add it to the correct scope. Never replace a deployment-specific Preview value with a fixed Production value.
@@ -197,7 +197,7 @@ Save them in a password manager. Add these under Vercel **Settings > Environment
 | `DEV_USER_EMAIL` | Do not add | Do not add | `local-owner@example.com` |
 | `DEV_USER_NAME` | Do not add | Do not add | `Local Owner` |
 
-Mark cookie secrets sensitive. Keep each stable within its environment. Do not overwrite integration-managed Preview variables such as `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, or `NEON_AUTH_BASE_URL` because they change for isolated branches.
+Mark cookie secrets sensitive. Keep each stable within its environment. Do not overwrite integration-managed Preview variables such as `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, or `DATABASE_NEON_AUTH_BASE_URL` because they change for isolated branches.
 
 ## 9. Pull the Development environment locally
 
@@ -211,7 +211,7 @@ Confirm it contains these values, adding application-owned lines if Vercel did n
 ```dotenv
 DATABASE_URL=<DEVELOPMENT_POOLED_URL_FROM_VERCEL>
 DATABASE_URL_UNPOOLED=<DEVELOPMENT_DIRECT_URL_FROM_VERCEL>
-NEON_AUTH_BASE_URL=<DEVELOPMENT_AUTH_URL_FROM_VERCEL>
+DATABASE_NEON_AUTH_BASE_URL=<DEVELOPMENT_AUTH_URL_FROM_VERCEL>
 NEON_DATA_API_URL=<DEVELOPMENT_DATA_API_URL_ENDING_/rest/v1>
 NEON_AUTH_COOKIE_SECRET=<DEVELOPMENT_COOKIE_SECRET>
 DEV_AUTH_BYPASS=true
@@ -254,7 +254,7 @@ In GitHub **Settings > Environments**, create:
 
 Copy the development resource's Development-scoped `DATABASE_URL_UNPOOLED` into the `development` Environment secret `DATABASE_MIGRATION_URL`. Copy the production resource's Production-scoped value into the same secret name in the `production` Environment. Add required-reviewer protection to Production if available.
 
-Wait for **CI / verify** to pass. Then create GitHub Rulesets for `main` and `develop`:
+Wait for **CI / verify** to pass. Then create GitHub Rulesets for `master` and `develop`:
 
 1. Require pull requests.
 2. Require status check `verify`.
@@ -281,7 +281,7 @@ Use separate Google Cloud projects for Development and Production.
 
 The Google secret belongs only in Neon Auth, not `.env.local`, Vercel, GitHub, or source code.
 
-Change `DEV_AUTH_BYPASS=false` in `.env.local`, restart, and sign in. Bootstrap the Development Superuser if desired:
+Change `DEV_AUTH_BYPASS=false` in `.env.local`, restart, and sign in. Bootstrap the Development Superadmin:
 
 ```powershell
 corepack pnpm db:bootstrap-superuser -- your-google-email@example.com
@@ -299,17 +299,17 @@ For an initial private beta, Testing mode works with listed test users, but auth
 
 Run GitHub **Actions > Apply database migrations > Run workflow**:
 
-1. Workflow branch: `main` for the first release.
+1. Workflow branch: `master` for the first release.
 2. Target: `production`.
 3. Wait for migration and verification.
 
-Set the Production Data API to expose only `api`, then redeploy `main` in Vercel.
+Set the Production Data API to expose only `api`, then redeploy `master` in Vercel.
 
 Smoke test:
 
 1. Sign in through Production Google OAuth.
 2. Confirm `/dashboard` loads.
-3. Run **Bootstrap application Superuser**, target `production`, with the exact signed-in email.
+3. Run **Bootstrap application Superadmin**, target `production`, with the exact signed-in email.
 4. Verify `/admin/achievements`.
 5. Create a POD, members, decks, and a game.
 6. Confirm Editor/Guest restrictions and metrics.
@@ -335,7 +335,7 @@ Then:
 2. Vercel creates a Preview and an isolated development Neon branch.
 3. Preview build automatically migrates that branch.
 4. Merge and test stable `develop`.
-5. PR `develop` -> `main`.
+5. PR `develop` -> `master`.
 6. Code-only changes can merge after CI/testing.
 7. Schema changes use the following order.
 
@@ -347,9 +347,9 @@ Never use `drizzle-kit push` on shared or Production databases.
 2. Run `corepack pnpm db:generate` when appropriate.
 3. Review the SQL and test locally/through Preview.
 4. Merge it to `develop` and test.
-5. Before merging to `main`, run **Apply database migrations** from the `develop` workflow branch with target `production`.
+5. Before merging to `master`, run **Apply database migrations** from the `develop` workflow branch with target `production`.
 6. Only backward-compatible expand migrations may run before code deployment.
-7. After verification, merge `develop` to `main`.
+7. After verification, merge `develop` to `master`.
 8. Destructive contract migrations belong in a later release.
 
 ## 15. Configure encrypted R2 backups
@@ -380,12 +380,12 @@ For a restore drill, create a disposable branch in the production Neon resource,
 |---|---:|---:|---:|---:|---:|
 | `DATABASE_URL` pooled | Integration-managed/scoped | Pulled from Development | No | Source | No |
 | `DATABASE_URL_UNPOOLED` | Integration-managed/scoped | Pulled from Development | Protected migration/backup secret | Source | No |
-| `NEON_AUTH_BASE_URL` | Integration-managed/scoped | Pulled from Development | No | Source | No |
+| `DATABASE_NEON_AUTH_BASE_URL` | Integration-managed/scoped | Pulled from Development | No | Source | No |
 | `NEON_DATA_API_URL` | Integration-managed when available | Pulled from Development | No | Source | No |
 | Cookie secret | Manually scoped | Development value | No | No | No |
 | Google client ID/secret | No | No | No | OAuth provider config | Source |
 | R2 credentials/passphrase | No | No | Repository secrets | No | No |
-| Superuser assignment | No | No | Operator workflow | App database | No |
+| Superadmin assignment | No | No | Operator workflow | App database | No |
 
 If any secret is exposed, rotate it at the provider; removing it from a file is not enough.
 
@@ -407,6 +407,7 @@ git status --short
 - Preview migration uses a pooler: enable `DATABASE_URL_UNPOOLED` in integration variables.
 - `permission denied for schema api`: Data API roles were created after migrations; correct and retest grants in a disposable branch first.
 - Auth works locally but not in Preview: inspect Preview-specific Auth URL, trusted origin, and Google callback.
+- `jwk not found` from a direct SQL query: do not pass the Neon Auth JWT to `neon(DATABASE_URL, { authToken })` in this Data API architecture. Use `NEON_DATA_API_URL` plus `fetchWithToken` for user-authorized operations, and keep the separate Neon RLS/JWKS integration disabled.
 - New Vercel variables are ignored: redeploy; variables affect new deployments only.
 - `redirect_uri_mismatch`: Google's value is not byte-for-byte identical to Neon's callback.
 - Production missing tables/functions: run the protected Production migration workflow for the deployed commit.

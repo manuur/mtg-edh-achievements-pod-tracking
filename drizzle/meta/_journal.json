@@ -15,6 +15,97 @@
       "when": 1787423996729,
       "tag": "0001_authorization_and_game_transactions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1787702542118,
+      "tag": "0002_fix_identity_validation",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787792400000,
+      "tag": "0003_superadmin_hard_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787792401000,
+      "tag": "0004_achievement_game_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1787792402000,
+      "tag": "0005_optional_deck_power_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1787878800000,
+      "tag": "0006_persisted_theme_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787882400000,
+      "tag": "0007_clear_placeholder_power_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1788105600000,
+      "tag": "0008_ordered_achievement_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1788134400000,
+      "tag": "0009_multi_mode_games",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1788220800000,
+      "tag": "0010_admin_game_mode_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1788307200000,
+      "tag": "0011_automatic_win_achievements_and_deck_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1788393600000,
+      "tag": "0012_extend_achievement_automation_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1788393601000,
+      "tag": "0013_configurable_achievement_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797292800000,
+      "tag": "0014_pod_membership_type",
+      "breakpoints": true
     }
   ]
 }

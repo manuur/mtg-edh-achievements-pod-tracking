@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useLoadingRouter } from "@/lib/loading-router";
 import { authClient } from "@/lib/auth/client";
-import { Button } from "@/components/ui";
+import { withGlobalLoading } from "@/lib/loading";
+import { ActionError, Button } from "@/components/ui";
 
 export function GoogleSignIn({ devBypass = false }: { devBypass?: boolean }) {
-  const router = useRouter();
+  const router = useLoadingRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
 
@@ -18,12 +19,15 @@ export function GoogleSignIn({ devBypass = false }: { devBypass?: boolean }) {
     setPending(true);
     setError(undefined);
     try {
-      await authClient.signIn.social({ provider: "google", callbackURL: "/dashboard" });
+      await withGlobalLoading(
+        () => authClient.signIn.social({ provider: "google", callbackURL: "/dashboard" }),
+        "Opening Google…",
+      );
     } catch {
       setError("Google sign-in could not start. Check the Neon Auth configuration.");
       setPending(false);
     }
   }
 
-  return <div className="grid gap-3"><Button onClick={signIn} disabled={pending} className="w-full">{pending ? "Opening Google…" : devBypass ? "Enter local workspace" : "Continue with Google"}</Button>{error && <p role="alert" className="text-sm text-red-300">{error}</p>}</div>;
+  return <div className="grid gap-3"><Button onClick={signIn} disabled={pending} className="w-full">{pending ? "Opening Google…" : devBypass ? "Enter local workspace" : "Continue with Google"}</Button><ActionError message={error} /></div>;
 }
