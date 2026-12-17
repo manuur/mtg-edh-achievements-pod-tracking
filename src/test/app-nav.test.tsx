@@ -1,6 +1,6 @@
-import { render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppNav } from "@/components/app-nav";
 import type { UserContext } from "@/lib/auth/server";
 
@@ -21,6 +21,13 @@ describe("application navigation", () => {
       matches: true,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
+    });
+  });
+
+  afterEach(async () => {
+    // Unmount Next.js links and flush React work before jsdom is torn down.
+    await act(async () => {
+      cleanup();
     });
   });
 
