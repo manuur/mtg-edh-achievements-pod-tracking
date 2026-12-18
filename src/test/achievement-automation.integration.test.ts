@@ -7,12 +7,19 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import * as schema from "@/db/schema";
 import type { AchievementGameFactCondition, AchievementGameFactRule } from "@/lib/achievement-rules";
 import type { UserContext } from "@/lib/auth/server";
+import { toAppError } from "@/lib/errors";
 import { addMemberSchema } from "@/lib/validation";
 import { podLeaderboardMetrics, podMetrics } from "@/server/metrics";
 import { addMember, listMembers, updateMember } from "@/server/pods";
 
 let db: PGlite;
-vi.mock("@/db/client", () => ({ getDb: () => drizzle(db, { schema }) }));
+vi.mock("@/db/client", () => ({ getDb: () => Object.assign(drizzle(db, { schema }), {
+  batch: async (queries: PromiseLike<unknown>[]) => {
+    const results = [];
+    for (const query of queries) results.push(await query);
+    return results;
+  },
+}) }));
 const actor = "10000000-0000-4000-8000-000000000001";
 const player = "10000000-0000-4000-8000-000000000002";
 const pod = "20000000-0000-4000-8000-000000000001";
@@ -31,7 +38,9 @@ function userContext(id: string, subject: string): UserContext {
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec("CREATE ROLE authenticated; CREATE SCHEMA neon_auth; CREATE TABLE neon_auth.\"user\" (id text PRIMARY KEY);");
+  await db.exec(`CREATE ROLE authenticated; CREATE SCHEMA neon_auth;
+    CREATE TABLE neon_auth."user" (id text PRIMARY KEY, email text, "emailVerified" boolean NOT NULL DEFAULT false);
+    CREATE TABLE neon_auth.account ("userId" text REFERENCES neon_auth."user"(id), "providerId" text NOT NULL);`);
   const journal = JSON.parse(readFileSync(resolve("drizzle/meta/_journal.json"), "utf8")) as { entries: { tag: string }[] };
   for (const migration of journal.entries) {
     const source = readFileSync(resolve(`drizzle/${migration.tag}.sql`), "utf8");
@@ -383,6 +392,47 @@ describe.sequential("POD member and invitee management", () => {
     expect(claim.rows).toEqual([{ email_normalized: input.claimEmail, claimed_at: null }]);
     const audit = await db.query("SELECT actor_player_id FROM app.audit_events WHERE pod_id = $1 AND entity_id = $2 AND action = 'MEMBER_CLAIM_EMAIL_SET'", [pod, playerId]);
     expect(audit.rows).toEqual([{ actor_player_id: admin.player.id }]);
+  });
+
+  it("links an empty verified Google profile to a historical player only for the Superadmin", async () => {
+    const email = "existing-login@example.test";
+    const { playerId: target } = await addMember(admin, pod, addMemberSchema.parse({ displayName: "Historical player", email: "pending@example.test" }));
+    const { rows: [source] } = await db.query<{ id: string }>(
+      "INSERT INTO app.players (display_name, auth_user_id, theme_preference) VALUES ('New login', 'existing-login', 'DARK') RETURNING id",
+    );
+    await db.query('INSERT INTO neon_auth."user" (id,email,"emailVerified") VALUES ($1,$2,true)', ["existing-login", email]);
+    await db.query('INSERT INTO neon_auth.account ("userId","providerId") VALUES ($1,\'google\')', ["existing-login"]);
+    await db.query("INSERT INTO private.player_claim_emails (player_id,email_normalized,claimed_at) VALUES ($1,$2,now())", [source.id, email]);
+    await db.query("INSERT INTO app.audit_events (actor_player_id,action,entity_type,entity_id) VALUES ($1::uuid,'PROFILE_CREATED','player',$1::uuid::text)", [source.id]);
+    const { rows: [historicalDeck] } = await db.query<{ id: string }>(
+      "INSERT INTO app.decks (owner_player_id,name,bracket,created_by_player_id) VALUES ($1,'Historical deck',2,$2) RETURNING id",
+      [target, actor],
+    );
+
+    await db.exec("SAVEPOINT duplicate_email");
+    await expect(updateMember(admin, pod, target, { version: 1, claimEmail: email }).catch(toAppError))
+      .resolves.toMatchObject({ status: 409, code: "CLAIM_EMAIL_IN_USE" });
+    await db.exec("ROLLBACK TO duplicate_email");
+
+    const link = { version: 1, claimEmail: email, linkExistingAccount: true as const };
+    await expect(updateMember({ ...admin, isSuperuser: false }, pod, target, link)).rejects.toMatchObject({ status: 403 });
+    await db.query("INSERT INTO app.pod_memberships (pod_id,player_id,role) VALUES ($1,$2,'GUEST')", [pod, source.id]);
+    await expect(updateMember(admin, pod, target, link)).rejects.toMatchObject({ status: 409 });
+    expect((await db.query("SELECT auth_user_id FROM app.players WHERE id=$1", [source.id])).rows).toEqual([{ auth_user_id: "existing-login" }]);
+    await db.query("DELETE FROM app.pod_memberships WHERE pod_id=$1 AND player_id=$2", [pod, source.id]);
+
+    await updateMember(admin, pod, target, link);
+    expect((await db.query("SELECT auth_user_id,display_name,theme_preference FROM app.players WHERE id=$1", [target])).rows)
+      .toEqual([{ auth_user_id: "existing-login", display_name: "Historical player", theme_preference: "DARK" }]);
+    expect((await db.query("SELECT auth_user_id,archived_at IS NOT NULL AS archived FROM app.players WHERE id=$1", [source.id])).rows)
+      .toEqual([{ auth_user_id: null, archived: true }]);
+    expect((await db.query("SELECT player_id,email_normalized FROM private.player_claim_emails WHERE player_id IN ($1,$2)", [source.id, target])).rows)
+      .toEqual([{ player_id: target, email_normalized: email }]);
+    expect((await db.query("SELECT owner_player_id FROM app.decks WHERE id=$1", [historicalDeck.id])).rows).toEqual([{ owner_player_id: target }]);
+    expect((await db.query('SELECT "userId" FROM neon_auth.account WHERE "userId"=$1', ["existing-login"])).rows).toEqual([{ userId: "existing-login" }]);
+    await updateMember(admin, pod, target, link);
+    expect((await db.query("SELECT entity_id FROM app.audit_events WHERE action='MEMBER_EXISTING_ACCOUNT_LINKED'")).rows)
+      .toEqual([{ entity_id: target }]);
   });
 
   it("blocks Guests, Editors and conversion of the final Admin", async () => {
