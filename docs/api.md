@@ -23,6 +23,8 @@ History endpoints use `limit` and opaque `cursor` parameters. Default and maximu
 
 POD membership requests and responses support `membershipType` (`REGULAR` or `INVITED`). Only POD Administrators can set it. New memberships default to `REGULAR`, and omitted values in PATCH preserve the existing type. An invited player has the `GUEST` role. An Administrator can return an invitee to `REGULAR` with that same role or assign an elevated role to a claimed player in the same update.
 
+Setting an email that belongs to a different player returns 409 `CLAIM_EMAIL_IN_USE`. A Superadmin who administers the POD can explicitly retry the claim-email PATCH with `linkExistingAccount: true` to attach an existing verified Google account from an empty duplicate profile. The operation archives that profile and preserves the selected player's history.
+
 Game create/update bodies use `gameMode`, nullable `monarchyBanditRule`, `resultKind`, `winnerPlayerIds`, and participants containing `playerId`, `deckId`, nullable `seatPosition`, and nullable `modeRole`. Responses expose `winners[]`, and participant detail exposes `isWinner`. During the expand/contract release, legacy Free-for-all bodies using a singular `winnerPlayerId` remain accepted.
 
 Game modes are catalog records keyed by an immutable uppercase code. Custom modes use `minPlayers`, `maxPlayers`, and `winningCriteria` (`ONE_WINNER`, `MULTIPLE_WINNERS`, or `ONE_OR_MORE_WINNERS`). Every mode accepts a draw with an empty winner list. Built-in mode limits and winner rules are protected because their seating, team, and role invariants depend on those values.

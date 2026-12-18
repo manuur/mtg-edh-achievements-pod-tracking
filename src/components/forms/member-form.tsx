@@ -64,9 +64,9 @@ export function MemberForm({ podId }: { podId: string }) {
   </form>;
 }
 
-type MembershipChange = { role: PodRole } | { membershipType: PodMembershipType } | { status: "ACTIVE" | "ARCHIVED" } | { claimEmail: string };
+type MembershipChange = { role: PodRole } | { membershipType: PodMembershipType } | { status: "ACTIVE" | "ARCHIVED" } | { claimEmail: string; linkExistingAccount?: true };
 
-export function MemberActions({ podId, playerId, role, membershipType, status, claimed, version }: {
+export function MemberActions({ podId, playerId, role, membershipType, status, claimed, version, canLinkExistingAccount = false }: {
   podId: string;
   playerId: string;
   role: PodRole;
@@ -74,16 +74,19 @@ export function MemberActions({ podId, playerId, role, membershipType, status, c
   status: "ACTIVE" | "ARCHIVED";
   claimed: boolean;
   version: number;
+  canLinkExistingAccount?: boolean;
 }) {
   const router = useLoadingRouter();
   const [pending, setPending] = useState(false);
   const { clearError, showError, errorFor } = useActionError();
   const [claimEmail, setClaimEmail] = useState("");
+  const [conflictingEmail, setConflictingEmail] = useState<string>();
   const archived = status === "ARCHIVED";
 
   async function update(action: string, change: MembershipChange) {
     const archive = "status" in change && change.status === "ARCHIVED";
     setPending(true);
+    setConflictingEmail(undefined);
     clearError();
     try {
       await apiRequest(`/api/v1/pods/${podId}/members/${playerId}`, {
@@ -93,6 +96,9 @@ export function MemberActions({ podId, playerId, role, membershipType, status, c
       if ("claimEmail" in change) setClaimEmail("");
       router.refresh();
     } catch (cause) {
+      if ("claimEmail" in change && cause instanceof ApiClientError && cause.code === "CLAIM_EMAIL_IN_USE") {
+        setConflictingEmail(change.claimEmail);
+      }
       showError(action, cause instanceof ApiClientError ? cause.message : "Could not update the player.");
     } finally {
       setPending(false);
@@ -128,10 +134,14 @@ export function MemberActions({ podId, playerId, role, membershipType, status, c
     </div>
     {!claimed && <div className="grid gap-2">
       <div className="flex gap-1">
-        <input aria-label="Google claim email" type="email" value={claimEmail} onChange={(event) => setClaimEmail(event.target.value)} placeholder="Google email" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-stone-900 px-2 text-xs" />
+        <input aria-label="Google claim email" type="email" value={claimEmail} onChange={(event) => { setClaimEmail(event.target.value); setConflictingEmail(undefined); }} placeholder="Google email" className="h-8 min-w-0 flex-1 rounded-lg border border-white/10 bg-stone-900 px-2 text-xs" />
         <button type="button" disabled={pending || !claimEmail} onClick={() => void update("email", { claimEmail })} className="rounded-lg px-2 text-xs text-amber-200 hover:bg-amber-300/10">Set</button>
       </div>
       <ActionError message={errorFor("email")} />
+      {canLinkExistingAccount && !archived && conflictingEmail === claimEmail && <div className="grid gap-2 rounded-lg border border-amber-300/20 p-3">
+        <p className="text-xs leading-5 text-stone-400">Link the existing Google account to this player and archive its empty duplicate profile. The selected player keeps their game history, decks, and achievements.</p>
+        <Button type="button" variant="secondary" disabled={pending} onClick={() => void update("email", { claimEmail, linkExistingAccount: true })}>Link existing account</Button>
+      </div>}
     </div>}
   </div>;
 }

@@ -32,7 +32,7 @@ export default async function PlayersPage({ params }: { params: Promise<{ podId:
                   {player.status === "ARCHIVED" && player.membershipType === "INVITED" && <Badge>Invited</Badge>}
                 </div>
               </div>
-              {canManagePlayers && <MemberActions podId={podId} {...player} />}
+              {canManagePlayers && <MemberActions podId={podId} {...player} canLinkExistingAccount={context.isSuperuser} />}
             </li>)}
           </ul> : <p className="px-5 py-4 text-sm text-stone-500">No {title.toLowerCase()} yet.</p>}
         </Card>)}

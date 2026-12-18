@@ -5,6 +5,7 @@ import { auditEvents, players, podMemberships, pods } from "@/db/schema";
 import type { UserContext } from "@/lib/auth/server";
 import { AppError } from "@/lib/errors";
 import { requirePodRole, writeAudit } from "@/lib/authorization";
+import { linkExistingGoogleAccount } from "@/server/player-claims";
 import type { z } from "zod";
 import type { addMemberSchema, createPodSchema, updateMemberSchema, updatePodSchema } from "@/lib/validation";
 
@@ -146,6 +147,10 @@ export async function updateMember(context: UserContext, podId: string, playerId
     throw new AppError(409, "CONFLICT", "The final Administrator cannot be removed or demoted.");
   }
   if (input.claimEmail) {
+    if (input.linkExistingAccount) {
+      await linkExistingGoogleAccount(context, podId, playerId, input.claimEmail);
+      return current;
+    }
     const result = await db.execute<{ saved: boolean }>(sql`
       select api.set_member_claim_email(
         ${podId}::uuid,

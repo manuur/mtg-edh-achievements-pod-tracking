@@ -5,6 +5,7 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "CLAIM_EMAIL_IN_USE"
   | "ACHIEVEMENT_IN_USE"
   | "VALIDATION_ERROR"
   | "DATABASE_UNAVAILABLE"
@@ -28,17 +29,23 @@ export function toAppError(error: unknown): AppError {
   if (error instanceof ZodError) {
     return new AppError(422, "VALIDATION_ERROR", "The request could not be validated.", error.flatten().fieldErrors);
   }
-  if (error instanceof Error && /unique|duplicate/i.test(error.message)) {
-    return new AppError(409, "CONFLICT", "A record with those values already exists.");
-  }
   let databaseCandidate: unknown = error;
   for (let depth = 0; depth < 3; depth++) {
     if (!databaseCandidate || typeof databaseCandidate !== "object") break;
     if ("code" in databaseCandidate && typeof (databaseCandidate as { code?: unknown }).code === "string") break;
     databaseCandidate = "cause" in databaseCandidate ? (databaseCandidate as { cause?: unknown }).cause : undefined;
   }
-  if (databaseCandidate && typeof databaseCandidate === "object" && "code" in databaseCandidate) {
-    const databaseError = databaseCandidate as { code?: string; message?: string; constraint?: string };
+  const databaseError = databaseCandidate && typeof databaseCandidate === "object" && "code" in databaseCandidate
+    ? databaseCandidate as { code?: string; message?: string; constraint?: string }
+    : undefined;
+  if (databaseError?.code === "23505" && (databaseError.constraint === "player_claim_emails_email_normalized_unique"
+    || databaseError.message?.includes("player_claim_emails_email_normalized_unique"))) {
+    return new AppError(409, "CLAIM_EMAIL_IN_USE", "This Google email is already assigned to another player profile.");
+  }
+  if (error instanceof Error && /unique|duplicate/i.test(error.message)) {
+    return new AppError(409, "CONFLICT", "A record with those values already exists.");
+  }
+  if (databaseError) {
     if (databaseError.code === "42501") return new AppError(403, "FORBIDDEN", "The database denied this action.");
     if (["23514", "22P02", "22023"].includes(databaseError.code ?? "")) {
       return new AppError(422, "VALIDATION_ERROR", databaseError.message ?? "The data is invalid.");

@@ -76,11 +76,14 @@ export const updateMemberSchema = z.object({
   membershipType: podMembershipTypeSchema.optional(),
   status: membershipStatusSchema.optional(),
   claimEmail: z.email().transform((email) => email.trim().toLowerCase()).optional(),
+  linkExistingAccount: z.literal(true).optional(),
   version: z.number().int().positive(),
 }).refine((input) => input.membershipType !== "INVITED" || !input.role || input.role === "GUEST", {
   path: ["role"], message: "Invited players have Guest access.",
 }).refine((input) => !(input.claimEmail && input.membershipType), {
   path: ["claimEmail"], message: "Set the claim email separately from the player type.",
+}).refine((input) => !input.linkExistingAccount || Boolean(input.claimEmail && !input.role && !input.status && !input.membershipType), {
+  path: ["linkExistingAccount"], message: "Link an existing account separately using its exact Google email.",
 });
 
 export const createDeckSchema = z.object({
