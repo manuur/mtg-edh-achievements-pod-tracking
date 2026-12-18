@@ -371,6 +371,20 @@ describe.sequential("POD member and invitee management", () => {
     expect(membership.rows).toEqual([{ role: "GUEST", membership_type: "INVITED" }]);
   });
 
+  it("binds claim-email changes to the signed-in Admin and audits a successful save", async () => {
+    const { playerId } = await addMember(admin, pod, addMemberSchema.parse({ displayName: "Unclaimed player" }));
+    const input = { claimEmail: "new-player@example.test", version: 1 };
+
+    await expect(updateMember({ ...admin, user: guest.user }, pod, playerId, input))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(updateMember(admin, pod, playerId, input)).resolves.toMatchObject({ playerId, version: 1 });
+
+    const claim = await db.query("SELECT email_normalized, claimed_at FROM private.player_claim_emails WHERE player_id = $1", [playerId]);
+    expect(claim.rows).toEqual([{ email_normalized: input.claimEmail, claimed_at: null }]);
+    const audit = await db.query("SELECT actor_player_id FROM app.audit_events WHERE pod_id = $1 AND entity_id = $2 AND action = 'MEMBER_CLAIM_EMAIL_SET'", [pod, playerId]);
+    expect(audit.rows).toEqual([{ actor_player_id: admin.player.id }]);
+  });
+
   it("blocks Guests, Editors and conversion of the final Admin", async () => {
     await expect(updateMember(guest, pod, player, { version: 1, membershipType: "INVITED" }))
       .rejects.toMatchObject({ status: 403 });

@@ -146,21 +146,20 @@ export async function updateMember(context: UserContext, podId: string, playerId
     throw new AppError(409, "CONFLICT", "The final Administrator cannot be removed or demoted.");
   }
   if (input.claimEmail) {
-    const dataApi = getAuthenticatedDataApi(context);
-    if (dataApi) {
-      assertDataApiResult(await dataApi.rpc("set_member_claim_email", {
-        p_pod_id: podId,
-        p_actor_player_id: context.player.id,
-        p_player_id: playerId,
-        p_claim_email: input.claimEmail,
-      }));
-    } else {
-      await db.execute(sql`select api.set_member_claim_email(
+    const result = await db.execute<{ saved: boolean }>(sql`
+      select api.set_member_claim_email(
         ${podId}::uuid,
-        ${context.player.id}::uuid,
+        actor.id,
         ${playerId}::uuid,
-        ${input.claimEmail}
-      )`);
+        ${input.claimEmail}::text
+      ) as saved
+      from app.players actor
+      where actor.id = ${context.player.id}::uuid
+        and actor.auth_user_id = ${context.user.id}
+        and actor.archived_at is null
+    `);
+    if (result.rows[0]?.saved !== true) {
+      throw new AppError(403, "FORBIDDEN", "The signed-in account must match the acting player.");
     }
     return current;
   }

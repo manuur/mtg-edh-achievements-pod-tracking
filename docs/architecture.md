@@ -18,7 +18,7 @@ Neon compute may scale to zero. All database access must tolerate a cold first r
 
 ## Runtime boundaries
 
-The browser talks only to same-origin `/api/v1` handlers and never receives database credentials. Route handlers validate the Neon Auth session, resolve the linked player, and enforce the application role checks before using the trusted server-side Drizzle connection. Security-sensitive transactional game and private claim-email changes additionally forward the user's JWT through Neon's Data API to actor-bound `api` functions, where RLS and the function contract enforce the same identity again. Do not pass a Neon Auth JWT to the direct SQL driver or configure Neon's separate direct-SQL JWT/JWKS RLS mode on a Data API branch. Operator-only migrations, backups, and Superadmin bootstrap use the unpooled maintenance connection.
+The browser talks only to same-origin `/api/v1` handlers and never receives database credentials. Route handlers validate the Neon Auth session, resolve the linked player, and enforce the application role checks before using the trusted server-side Drizzle connection. Game transactions and member creation can forward the user's JWT through Neon's Data API to actor-bound `api` functions. Claim-email changes use the trusted SQL connection and match the verified auth user to the acting player in the same statement that calls `api.set_member_claim_email`. That function checks pod administration and records the audit event. Do not pass a Neon Auth JWT to the direct SQL driver or configure Neon's separate direct-SQL JWT/JWKS RLS mode on a Data API branch. Operator-only migrations, backups, and Superadmin bootstrap use the unpooled maintenance connection.
 
 ## Environments
 
