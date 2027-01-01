@@ -8,7 +8,9 @@ import * as schema from "@/db/schema";
 import type { AchievementGameFactCondition, AchievementGameFactRule } from "@/lib/achievement-rules";
 import type { UserContext } from "@/lib/auth/server";
 import { toAppError } from "@/lib/errors";
-import { addMemberSchema } from "@/lib/validation";
+import * as env from "@/lib/env";
+import { addMemberSchema, createGameSchema } from "@/lib/validation";
+import { createGame } from "@/server/games";
 import { podLeaderboardMetrics, podMetrics } from "@/server/metrics";
 import { addMember, listMembers, updateMember } from "@/server/pods";
 
@@ -91,6 +93,57 @@ async function grants(achievementId: string) {
     "SELECT player_id,game_id,grant_source,revoked_at,revocation_source FROM app.pod_player_achievements WHERE achievement_id=$1::uuid", [achievementId],
   )).rows;
 }
+
+describe.sequential("authenticated game creation", () => {
+  const context = { ...userContext(actor, "admin-sub"), accessToken: "test-token" };
+  const input = createGameSchema.parse({
+    playedAt: "2026-12-31T15:57:00.000Z",
+    gameMode: "FREE_FOR_ALL",
+    resultKind: "WIN",
+    winnerPlayerIds: [player],
+    participants,
+    idempotencyKey: crypto.randomUUID(),
+  });
+
+  beforeEach(() => {
+    vi.spyOn(env, "getServerEnv").mockReturnValue({
+      ...env.getServerEnv(),
+      NEON_DATA_API_URL: "https://test.invalid/neondb/rest/v1",
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("recovers from a Data API 404 and reuses the original key on retry", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ code: "PGRST202", message: "Function not found" }, { status: 404 })
+    );
+    const game = await createGame(context, pod, input, "first");
+    const retry = await createGame(context, pod, input, "retry");
+    expect(retry.id).toBe(game.id);
+    expect(game.idempotencyKey).toBe(input.idempotencyKey);
+    expect(game.winners).toMatchObject([{ playerId: player }]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).p_idempotency_key).toBe(game.idempotencyKey);
+    expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toEqual({
+      requestId: "first", rpc: "create_game", status: 404, databaseCode: "PGRST202",
+    });
+  });
+
+  it("rejects an actor mismatch on the SQL fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "PGRST202" }, { status: 404 }));
+    const mismatched = { ...context, user: { ...context.user, id: "player-sub" } };
+    await expect(createGame(mismatched, pod, input, "mismatch")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it.each([[403, "42501"], [422, "23514"], [409, "23505"], [500, "XX000"]] as const)(
+    "propagates a %i error without retrying the write",
+    async (status, code) => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code, message: "Rejected" }, { status }));
+      await expect(createGame(context, pod, input, "rejected")).rejects.toMatchObject({ status });
+      expect((await db.query("SELECT id FROM app.games")).rows).toHaveLength(0);
+    },
+  );
+});
 
 describe.sequential("configurable automation database transactions", () => {
   it("applies the entire migration chain and exposes rules read-only", async () => {

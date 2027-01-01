@@ -151,11 +151,16 @@ export async function getGame(context: UserContext, podId: string, gameId: strin
   };
 }
 
-export async function createGame(context: UserContext, podId: string, input: z.infer<typeof createGameSchema>) {
+export async function createGame(
+  context: UserContext,
+  podId: string,
+  input: z.infer<typeof createGameSchema>,
+  requestId: string,
+) {
   await requirePodRole(context, podId, "EDITOR");
   const dataApi = getAuthenticatedDataApi(context);
   if (dataApi) {
-    const gameId = assertDataApiResult(await dataApi.rpc("create_game", {
+    const result = await dataApi.rpc("create_game", {
       p_pod_id: podId,
       p_actor_player_id: context.player.id,
       p_played_at: input.playedAt,
@@ -166,14 +171,28 @@ export async function createGame(context: UserContext, podId: string, input: z.i
       p_notes: input.notes,
       p_idempotency_key: input.idempotencyKey,
       p_participants: input.participants,
-    })) as string | null;
-    if (!gameId) throw new AppError(500, "INTERNAL_ERROR", "The game could not be created.");
-    return getGame(context, podId, gameId);
+    });
+    if (result.error) {
+      console.warn(JSON.stringify({
+        requestId,
+        rpc: "create_game",
+        status: result.status,
+        databaseCode: result.error.code || "UNKNOWN",
+      }));
+    }
+    if (!result.error || result.status !== 404) {
+      const gameId = assertDataApiResult(result) as string | null;
+      if (!gameId) throw new AppError(500, "INTERNAL_ERROR", "The game could not be created.");
+      return getGame(context, podId, gameId);
+    }
   }
+
+  // A Data API 404 can occur even when the function exists. Reuse the key and bind
+  // the actor to the signed-in account in the same statement as the write.
   const result = await getDb(context).execute<{ game_id: string }>(sql`
     select api.create_game(
       ${podId}::uuid,
-      ${context.player.id}::uuid,
+      actor.id,
       ${input.playedAt}::timestamptz,
       ${input.gameMode}::text,
       ${input.monarchyBanditRule}::app.monarchy_bandit_rule,
@@ -183,7 +202,12 @@ export async function createGame(context: UserContext, podId: string, input: z.i
       ${input.idempotencyKey}::uuid,
       ${JSON.stringify(input.participants)}::jsonb
     ) as game_id
+    from app.players actor
+    where actor.id = ${context.player.id}::uuid
+      and actor.auth_user_id = ${context.user.id}
+      and actor.archived_at is null
   `);
+  if (!result.rows.length) throw new AppError(403, "FORBIDDEN", "The signed-in account must match the acting player.");
   const gameId = result.rows[0]?.game_id;
   if (!gameId) throw new AppError(500, "INTERNAL_ERROR", "The game could not be created.");
   return getGame(context, podId, gameId);

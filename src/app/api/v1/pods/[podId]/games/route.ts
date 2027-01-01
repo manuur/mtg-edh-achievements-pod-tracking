@@ -13,10 +13,10 @@ export const GET = withApi<{ podId: string }>(async (request: NextRequest, route
   return success(await listGames(await requireUserContext(), podId, query));
 });
 
-export const POST = withApi<{ podId: string }>(async (request: NextRequest, route) => {
+export const POST = withApi<{ podId: string }>(async (request: NextRequest, route, requestId) => {
   const { podId } = paramsSchema.parse(await route.params);
   const raw = await parseJson(request);
   const headerKey = request.headers.get("idempotency-key");
   const body = typeof raw === "object" && raw !== null && headerKey ? { ...raw, idempotencyKey: headerKey } : raw;
-  return success(await createGame(await requireUserContext(), podId, createGameSchema.parse(body)), 201);
+  return success(await createGame(await requireUserContext(), podId, createGameSchema.parse(body), requestId), 201);
 });
